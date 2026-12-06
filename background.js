@@ -4632,7 +4632,16 @@ function startAttacks(bridge) {
   const lastFrom = /* @__PURE__ */ new Map();
   const shareLoadouts = () => lib_default.broadcast.sendMessage(LOADOUT_CHANNEL, { pcs }, { destination: "REMOTE" }).catch(() => {
   });
+  const shareRoster = async () => {
+    try {
+      const ps = await lib_default.party.getPlayers();
+      bridge.send({ type: "players", players: ps.filter((p) => p.role === "PLAYER").slice(0, 30).map((p) => ({ id: p.id, name: String(p.name ?? "?").slice(0, 60) })) });
+    } catch {
+    }
+  };
   lib_default.onReady(() => {
+    shareRoster();
+    lib_default.party.onChange(shareRoster);
     lib_default.broadcast.onMessage(HELLO_CHANNEL, () => {
       shareLoadouts();
     });
@@ -4648,8 +4657,9 @@ function startAttacks(bridge) {
         const ids = [d.fromItemId, ...d.toItemId ? [d.toItemId] : []];
         const items = await lib_default.scene.items.getItems(ids);
         const from = items.find((i) => i.id === d.fromItemId), to = items.find((i) => i.id === d.toItemId);
-        if (!ownsToken(sender.id, from)) return;
-        if (!pcs.some((p) => p.itemId === d.fromItemId)) return;
+        const pc = pcs.find((p) => p.itemId === d.fromItemId);
+        if (!pc) return;
+        if (pc.playerId ? pc.playerId !== sender.id : !ownsToken(sender.id, from)) return;
         const msg = {
           type: "attack-declared",
           declId: d.declId,
