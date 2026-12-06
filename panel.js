@@ -117,7 +117,7 @@ var TIPS = {
   // ── Actions
   "action.shell": {
     title: "Shotgun shell",
-    text: "One attack against DV13. If it hits, every target you can see in front of you within 6 m (3 squares) takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
+    text: "One attack against DV13. If it hits, every target you can see in a 3 by 3 square directly in front of you takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
     source: "core p.174; vault ground-combat-reference.md"
   },
   "action.grab": {
@@ -132,8 +132,8 @@ var TIPS = {
   },
   "action.throw": {
     title: "Throw",
-    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. An object: DEX + Athletics, up to 25 m. Melee weapons keep their damage but do not halve SP.",
-    source: "core p.177; vault cemk-humanity-crits-thrown-weapon-types.md"
+    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. Thrown weapons and grenades use REF + Athletics against DV16 (0-6 m) or DV15 (7-25 m), ROF 1, max 25 m. Melee weapons keep their damage but do not halve SP.",
+    source: "core p.177 (person); CEMK p.11 via vault cemk-humanity-crits-thrown-weapon-types.md (objects; CEMK overrides Core)"
   },
   "action.hold": {
     title: "Hold Action",

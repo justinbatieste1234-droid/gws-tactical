@@ -4148,6 +4148,12 @@ var AIMED_AREAS = {
   leg: "Any damage through body armour gives Broken Leg, if they have an unbroken leg left."
 };
 var GRAPPLE_PENALTY = -2;
+var THROW_MAX_M = 25;
+var THROW_ROLL = { stat: "REF", skill: "Athletics" };
+function thrownObjectDv(meters) {
+  if (!(meters >= 0) || meters > THROW_MAX_M) return null;
+  return meters <= 6 ? 16 : 15;
+}
 var STABILIZE_DV = { lightly: 10, seriously: 13, mortally: 15 };
 var stabilizeDv = (wound) => STABILIZE_DV[wound] ?? null;
 var HOLD_BLOCKED = ["move", "run", "net"];
@@ -4554,7 +4560,7 @@ var TIPS = {
   // ── Actions
   "action.shell": {
     title: "Shotgun shell",
-    text: "One attack against DV13. If it hits, every target you can see in front of you within 6 m (3 squares) takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
+    text: "One attack against DV13. If it hits, every target you can see in a 3 by 3 square directly in front of you takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
     source: "core p.174; vault ground-combat-reference.md"
   },
   "action.grab": {
@@ -4569,8 +4575,8 @@ var TIPS = {
   },
   "action.throw": {
     title: "Throw",
-    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. An object: DEX + Athletics, up to 25 m. Melee weapons keep their damage but do not halve SP.",
-    source: "core p.177; vault cemk-humanity-crits-thrown-weapon-types.md"
+    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. Thrown weapons and grenades use REF + Athletics against DV16 (0-6 m) or DV15 (7-25 m), ROF 1, max 25 m. Melee weapons keep their damage but do not halve SP.",
+    source: "core p.177 (person); CEMK p.11 via vault cemk-humanity-crits-thrown-weapon-types.md (objects; CEMK overrides Core)"
   },
   "action.hold": {
     title: "Hold Action",
@@ -5604,7 +5610,10 @@ function startPlayerPanel(root) {
     if (["attack", "aimed", "autofire"].includes(action) && w) {
       preview = w.melee ? total != null ? `CN ${w.cn} + ${rollN}${modTxt} = ${total} (the defender rolls Evasion)` : "" : total != null ? `CN ${w.cn} + ${rollN}${modTxt} = ${total}${dv != null ? ` vs DV ${dv} \u2192 ${hit ? action === "autofire" ? `HIT, x${Math.max(1, Math.min(total - dv, w.typeId === "smg" ? 3 : 4))}` : "HIT" : "MISS"}` : " (range DV unknown; the GM will check)"}` : "";
     } else if (action === "melee" && w && total != null) preview = `CN ${w.cn} + ${rollN}${modTxt} = ${total} (the defender rolls Evasion)`;
-    else if (action === "stabilize") preview = `DV ${stabilizeDv("lightly")} Lightly, ${stabilizeDv("seriously")} Seriously, ${stabilizeDv("mortally")} Mortally Wounded target.`;
+    else if (action === "throwObject" || action === "grenade") {
+      const dvT = meters != null ? thrownObjectDv(meters) : null;
+      preview = `${THROW_ROLL.stat} + ${THROW_ROLL.skill} + d10 vs ${action === "throwObject" && meters != null ? dvT != null ? `DV ${dvT} (${meters} m)` : `out of range (${meters} m, max 25)` : "DV 16 at 0-6 m, DV 15 at 7-25 m"}`;
+    } else if (action === "stabilize") preview = `DV ${stabilizeDv("lightly")} Lightly, ${stabilizeDv("seriously")} Seriously, ${stabilizeDv("mortally")} Mortally Wounded target.`;
     const allowed = a ? actionAllowed(action, ctxFor(pc, w)) : { ok: true };
     const showDmg = !!DMG_FOR(action) && !!w && (action === "autofire" ? hit !== false : w.melee || hit !== false);
     return { pc, w, a, preview, showDmg, allowed, dmgNotation: action === "autofire" ? "2d6" : w?.dmg };
