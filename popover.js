@@ -4364,37 +4364,50 @@ var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
 };
+var TOOLBAR_STATUS_KEY = "codelock.toolbar.status";
 function startToolbar(bridge) {
   lib_default.onReady(async () => {
-    if (await lib_default.player.getRole() !== "GM") return;
-    await lib_default.tool.create({
-      id: TOOL,
-      icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-tool.svg", label: "GWS Tactical", filter: GM }]
-    });
-    for (const [id, label, icon] of MODES) {
-      await lib_default.tool.createMode({
-        id: `com.codelock.gm/mode-${id}`,
-        icons: [{ icon, label, filter: { ...GM, activeTools: [TOOL] } }],
-        onToolClick: selectOnClick,
-        onActivate: () => setMode(id),
-        onDeactivate: () => setMode("off")
+    try {
+      if (await lib_default.player.getRole() !== "GM") {
+        localStorage.setItem(TOOLBAR_STATUS_KEY, "Side toolbar: not GM");
+        return;
+      }
+      await lib_default.tool.create({
+        id: TOOL,
+        icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-tool.svg", label: "GWS Tactical", filter: GM }]
       });
-    }
-    if (!bridge) return;
-    for (const [id, label, ally, icon] of [
-      ["gen-enemy", "Generate enemy from selection", false, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-enemy.svg"],
-      ["gen-ally", "Generate ally from selection", true, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-ally.svg"]
-    ]) {
-      await lib_default.tool.createAction({
-        id: `com.codelock.gm/${id}`,
-        icons: [{ icon, label, filter: { ...GM, activeTools: [TOOL] } }],
-        onClick: async () => {
-          const ids = await lib_default.player.getSelection() ?? [];
-          if (!ids.length) return;
-          const items = await lib_default.scene.items.getItems(ids);
-          bridge.send({ type: "generate-request", ally, items: items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
-        }
-      });
+      for (const [id, label, icon] of MODES) {
+        await lib_default.tool.createMode({
+          id: `com.codelock.gm/mode-${id}`,
+          icons: [{ icon, label, filter: { ...GM, activeTools: [TOOL] } }],
+          onToolClick: selectOnClick,
+          onActivate: () => setMode(id),
+          onDeactivate: () => setMode("off")
+        });
+      }
+      if (!bridge) {
+        localStorage.setItem(TOOLBAR_STATUS_KEY, "Side toolbar: registered (no tracker)");
+        return;
+      }
+      for (const [id, label, ally, icon] of [
+        ["gen-enemy", "Generate enemy from selection", false, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-enemy.svg"],
+        ["gen-ally", "Generate ally from selection", true, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-ally.svg"]
+      ]) {
+        await lib_default.tool.createAction({
+          id: `com.codelock.gm/${id}`,
+          icons: [{ icon, label, filter: { ...GM, activeTools: [TOOL] } }],
+          onClick: async () => {
+            const ids = await lib_default.player.getSelection() ?? [];
+            if (!ids.length) return;
+            const items = await lib_default.scene.items.getItems(ids);
+            bridge.send({ type: "generate-request", ally, items: items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
+          }
+        });
+      }
+      localStorage.setItem(TOOLBAR_STATUS_KEY, "Side toolbar: registered");
+    } catch (err) {
+      console.error("[GWS] toolbar failed", err);
+      localStorage.setItem(TOOLBAR_STATUS_KEY, `Side toolbar failed: ${String(err?.message ?? err).slice(0, 120)}`);
     }
   });
 }
@@ -4682,6 +4695,10 @@ startClient("popover", (status) => {
     startRulesPanel(document.getElementById("rules"));
   }
 });
+var tb = document.createElement("div");
+tb.className = "sub";
+tb.textContent = localStorage.getItem(TOOLBAR_STATUS_KEY) || "Side toolbar: not started yet";
+document.getElementById("gm").appendChild(tb);
 var mode = document.getElementById("mode");
 var move = document.getElementById("move");
 mode.value = localStorage.getItem(MODE_KEY) || "off";
