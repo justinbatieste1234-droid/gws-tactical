@@ -39,3 +39,6 @@ table{border-collapse:collapse;width:100%;margin:4px 0 8px;font:600 12px var(--m
 th,td{border:1px solid var(--border);padding:3px 5px;text-align:left;white-space:nowrap}
 th{color:var(--cyan);background:var(--card2)}
 input[type=search]{width:100%}
+.tip{border:1px solid var(--border);border-radius:6px;background:var(--card);padding:6px 8px;margin:4px 0;font:500 12px/1.4 var(--mono)}
+.tip small{color:var(--muted,#7a7a90)}
+#rules{max-height:400px;overflow:auto}

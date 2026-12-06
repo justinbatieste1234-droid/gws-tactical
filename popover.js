@@ -4304,6 +4304,121 @@ function startClient(role, onStatus = () => {
   });
 }
 
+// owlbear-extension/src/rules/tips.js
+var TIPS = {
+  // ── Overlays
+  "overlay.range": {
+    title: "Range readout",
+    text: "Distance between the two selected tokens in squares and metres (1 square = 2 m). Diagonals count as one square. The band sets the attack DV.",
+    source: "core p.172; vault ground-combat.md; diagonals: Justin ruling 2026-12-06"
+  },
+  "overlay.move": {
+    title: "Move reach",
+    text: "One Move Action covers MOVE squares and may go diagonally. You cannot stop between squares. Mortally Wounded: MOVE -6, minimum 1.",
+    source: "core p.169 (Move Action); vault ground-combat.md (Wound States)"
+  },
+  "overlay.suppress": {
+    title: "Suppressive fire zone",
+    text: "Costs an Action and 10 bullets. Everyone on foot, out of cover, in line of sight within 25 m (12 squares here) rolls WILL + Concentration against your REF + Autofire. A loser must spend their next Move getting into cover.",
+    source: "core p.174; vault ground-combat.md; 12-square limit: Justin ruling 2026-12-06"
+  },
+  "overlay.blast": {
+    title: "Explosive blast",
+    text: "Hits everything in a 10 m by 10 m area (5 by 5 squares) centred on the target square. Damage is rolled once for all. A miss lets the GM shift where it lands. REF 8+ targets may dodge out of the area.",
+    source: "core p.174; vault ground-combat-reference.md (Explosives & Area Effects)"
+  },
+  // ── Range bands and DV
+  "dv.single": {
+    title: "Range DV",
+    text: "The DV to hit depends on weapon type and distance band. A defender with REF 8+ may dodge (DEX + Evasion + 1d10) instead. Ties go to the defender.",
+    source: "core p.172; vault _system/config/tables/land-dv-table.md"
+  },
+  "dv.autofire": {
+    title: "Autofire",
+    text: "One Action and 10 bullets, using the Autofire skill and its own range table. Damage is 2d6 times how much you beat the DV, capped at x3 (SMG) or x4 (assault rifle). Cannot be an Aimed Shot. Autofire has no DV past 100 m.",
+    source: "core p.173 with errata p.173; vault ground-combat.md"
+  },
+  "dv.thrown": {
+    title: "Thrown weapons",
+    text: "Always ROF 1, REF + Athletics vs a range DV, max 25 m. The printed DV is 16 at 0-6 m and 15 at 7-25 m (possible misprint, kept as printed).",
+    source: "vault cemk-humanity-crits-thrown-weapon-types.md (CEMK p.11)"
+  },
+  "attack.aimed": {
+    title: "Aimed shot",
+    text: "-8 to the attack, ROF 1, uses the whole Other Action. Head hits do double damage after armour; a leg hit that gets through armour breaks the leg; a held-item hit makes them drop it.",
+    source: "vault ground-combat.md (Aimed Shots)"
+  },
+  // ── Wound states
+  "wound.lightly": {
+    title: "Lightly Wounded",
+    text: "Below full HP. No penalty.",
+    source: "vault ground-combat.md (Wound States)"
+  },
+  "wound.seriously": {
+    title: "Seriously Wounded",
+    text: "HP below half of max (rounded up). -2 to all Actions and Checks.",
+    source: "vault ground-combat.md (Wound States)"
+  },
+  "wound.mortally": {
+    title: "Mortally Wounded",
+    text: "HP below 1. -4 to all Actions and Checks, MOVE -6 (minimum 1), and a Death Save at the start of each Turn.",
+    source: "vault ground-combat.md (Wound States)"
+  },
+  "wound.deathsave": {
+    title: "Death Save",
+    text: "Roll 1d10 plus your Death Save Penalty. Below BODY lives; BODY or higher, or a natural 10, dies. The penalty rises by 1 each save. Stabilising clears the roll-based increase.",
+    source: "vault ground-combat.md (Death Saves)"
+  },
+  "wound.stabilize": {
+    title: "Stabilisation",
+    text: "TECH + First Aid or Paramedic + 1d10, one Action. DV 10 Lightly, 13 Seriously, 15 Mortally Wounded.",
+    source: "vault ground-combat.md (Stabilization)"
+  },
+  // ── Cover
+  "cover.binary": {
+    title: "Cover is all or nothing",
+    text: "You are in cover only if fully behind something that stops bullets. If an enemy has line of sight to you, you are not in cover. Enemies can move to get line of sight.",
+    source: "vault _system/config/cover-rules (1).md; core p.182"
+  },
+  "cover.hp": {
+    title: "Cover HP",
+    text: "Material and thickness set how much damage cover takes before it is destroyed. Thin plaster, foam or plastic is not cover. Exact values are in the rules tables.",
+    source: "core p.182; vault cover-rules (1).md"
+  },
+  "cover.explosive": {
+    title: "Explosives vs cover",
+    text: "Normal shots lose their excess damage when they break cover. If an explosive breaks the cover, the target takes the full damage.",
+    source: "vault cover-rules (1).md; ground-combat-reference.md"
+  },
+  "cover.concealment": {
+    title: "Concealment",
+    text: "Smoke, darkness and fog give -4 to attacks against you but do not stop bullets.",
+    source: "vault cover-rules (1).md; ground-combat.md (Stealth Infiltration)"
+  },
+  // ── Turn structure
+  "turn.economy": {
+    title: "A Turn",
+    text: "One Move Action plus one other Action. ROF 2 weapons can split two attacks around the move; ROF 1 uses the whole Action.",
+    source: "vault ground-combat.md (Action Economy)"
+  },
+  "turn.initiative": {
+    title: "Initiative",
+    text: "REF + 1d10, highest first. Ties re-roll. The order repeats each Round (3 seconds).",
+    source: "vault ground-combat.md (Initiative)"
+  },
+  "turn.ambush": {
+    title: "Ambush",
+    text: "Every attacker must beat every defender (DEX + Stealth vs INT + Perception). One defender winning blows it and everyone rolls Initiative. If it works, attackers get one free ROF 1 attack each, and melee auto-hits.",
+    source: "vault ground-combat.md (Combat Scenarios); CEMK p.11"
+  },
+  // ── Space and zero-G
+  "zerog.move": {
+    title: "Zero-G movement",
+    text: "No normal Move Action. Push off an adjacent surface to travel at half ground speed, and keep drifting that way each turn until you anchor, push off again, or use thrust.",
+    source: "vault zero-g-mechanics.md"
+  }
+};
+
 // owlbear-extension/src/overlay.js
 var MODE_KEY = "codelock.overlay.mode";
 var MOVE_KEY = "codelock.overlay.move";
@@ -4315,14 +4430,20 @@ function startRulesPanel(root) {
   const add = createAssembler();
   let payload = null;
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const tipHits = () => {
+    const needle = q.value.trim().toLowerCase();
+    return Object.values(TIPS).filter((t) => !needle || `${t.title} ${t.text}`.toLowerCase().includes(needle));
+  };
+  const renderTips = () => tipHits().map((t) => `<div class="tip"><b>${esc(t.title)}</b><br>${esc(t.text)}<br><small>${esc(t.source)}</small></div>`).join("");
   const render = () => {
-    if (!payload) return;
-    const hits = searchTables(payload, q.value);
-    status.textContent = hits.length ? "" : "No match.";
-    out.innerHTML = hits.map((t) => `<div class="label">${esc(t.title)} <small>${esc(t.source)}</small></div>
+    const hits = payload ? searchTables(payload, q.value) : [];
+    const tips = tipHits();
+    status.textContent = hits.length || tips.length ? payload ? "" : status.textContent : "No match.";
+    out.innerHTML = (tips.length ? `<div class="label">Rules</div>${renderTips()}` : "") + hits.map((t) => `<div class="label">${esc(t.title)} <small>${esc(t.source)}</small></div>
       <table><tr><th></th>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
       ${t.rows.map((r) => `<tr><th>${esc(r.label)}</th>${r.cells.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`).join("");
   };
+  render();
   q.oninput = render;
   lib_default.onReady(() => {
     lib_default.broadcast.onMessage(TABLES_CHANNEL, (ev) => {
