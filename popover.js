@@ -126,9 +126,9 @@ var require_events = __commonJS({
         ReflectApply(handler, this, args);
       } else {
         var len = handler.length;
-        var listeners2 = arrayClone(handler, len);
+        var listeners3 = arrayClone(handler, len);
         for (var i = 0; i < len; ++i)
-          ReflectApply(listeners2[i], this, args);
+          ReflectApply(listeners3[i], this, args);
       }
       return true;
     };
@@ -251,7 +251,7 @@ var require_events = __commonJS({
     };
     EventEmitter2.prototype.off = EventEmitter2.prototype.removeListener;
     EventEmitter2.prototype.removeAllListeners = function removeAllListeners(type) {
-      var listeners2, events, i;
+      var listeners3, events, i;
       events = this._events;
       if (events === void 0)
         return this;
@@ -280,12 +280,12 @@ var require_events = __commonJS({
         this._eventsCount = 0;
         return this;
       }
-      listeners2 = events[type];
-      if (typeof listeners2 === "function") {
-        this.removeListener(type, listeners2);
-      } else if (listeners2 !== void 0) {
-        for (i = listeners2.length - 1; i >= 0; i--) {
-          this.removeListener(type, listeners2[i]);
+      listeners3 = events[type];
+      if (typeof listeners3 === "function") {
+        this.removeListener(type, listeners3);
+      } else if (listeners3 !== void 0) {
+        for (i = listeners3.length - 1; i >= 0; i--) {
+          this.removeListener(type, listeners3[i]);
         }
       }
       return this;
@@ -301,7 +301,7 @@ var require_events = __commonJS({
         return unwrap ? [evlistener.listener || evlistener] : [evlistener];
       return unwrap ? unwrapListeners(evlistener) : arrayClone(evlistener, evlistener.length);
     }
-    EventEmitter2.prototype.listeners = function listeners2(type) {
+    EventEmitter2.prototype.listeners = function listeners3(type) {
       return _listeners(this, type, true);
     };
     EventEmitter2.prototype.rawListeners = function rawListeners(type) {
@@ -4173,6 +4173,9 @@ var HELLO_CHANNEL = "codelock.atk/hello";
 var LOADOUT_CHANNEL = "codelock.atk/loadouts";
 var DECLARE_CHANNEL = "codelock.atk/declare";
 var RESULT_CHANNEL = "codelock.atk/result";
+var BEAT_CHANNEL = "codelock.atk/beat";
+var BEAT_EVERY_MS = 5e3;
+var BEAT_STALE_MS = 13e3;
 function rollD10Detailed(rng2 = Math.random) {
   const d = () => Math.floor(rng2() * 10) + 1;
   const first = d();
@@ -4323,6 +4326,16 @@ var SCENE_KEY = "com.codelock.gm/scene";
 var WEAPON_META = "com.codelock.gm/weapon-type";
 var CONDITIONS_META = "com.codelock.gm/conditions";
 var MOVE_META = "com.codelock.gm/move-squares";
+function writeTokenMetadata(metadata, extra = {}) {
+  metadata[HP_KEY] = { linked: true, writtenAt: Date.now() };
+  delete metadata[MOVE_META];
+  delete metadata[WEAPON_META];
+  if (Array.isArray(extra.conditions)) {
+    if (extra.conditions.length) metadata[CONDITIONS_META] = extra.conditions;
+    else delete metadata[CONDITIONS_META];
+  }
+  return metadata;
+}
 function summarise(item) {
   const meta = item.metadata?.[HP_KEY];
   return { id: item.id, name: item.name ?? "", hp: Number.isInteger(meta?.hp) ? meta.hp : null };
@@ -4364,7 +4377,7 @@ function createHandlers(obr) {
             items = await selectedItems();
             if (!items.length) return { type: "error", id, error: "Select a token on the map first." };
           }
-          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType, conditions: msg.conditions });
+          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType, conditions: msg.conditions, team: msg.team });
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
@@ -4400,6 +4413,69 @@ function ensureSceneRecord(metadata, makeId) {
   if (existing && typeof existing.id === "string" && existing.id) return { id: existing.id, stamp: null };
   const id = makeId();
   return { id, stamp: { [SCENE_KEY]: { id, stampedAt: Date.now() } } };
+}
+
+// owlbear-extension/src/gmStats.js
+var KEY = "codelock.gmstats";
+var stats = {};
+var listeners = /* @__PURE__ */ new Set();
+try {
+  stats = JSON.parse(localStorage.getItem(KEY) ?? "{}") || {};
+} catch {
+  stats = {};
+}
+var save = () => {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(stats));
+  } catch {
+  }
+};
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
+  if (e.key !== KEY && e.key !== null) return;
+  try {
+    stats = JSON.parse(localStorage.getItem(KEY) ?? "{}") || {};
+  } catch {
+    return;
+  }
+  for (const fn of listeners) fn();
+});
+function setStats(ids, patch) {
+  for (const id of ids) stats[id] = { ...stats[id], ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== void 0)) };
+  save();
+  for (const fn of listeners) fn();
+}
+var allStats = () => stats;
+var onStats = (fn) => {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+};
+function alliesOnly(stats2) {
+  const out = {};
+  for (const [id, s] of Object.entries(stats2)) if (s.team === "player" && Number.isInteger(s.hp) && Number.isInteger(s.hpMax)) out[id] = { hp: s.hp, hpMax: s.hpMax };
+  return out;
+}
+
+// owlbear-extension/src/hpShare.js
+var HP_CHANNEL = "codelock.hp/allies";
+function startHpShare() {
+  lib_default.onReady(async () => {
+    if (await lib_default.player.getRole() !== "GM") return;
+    let timer = null, lastJson = "";
+    const send = (force = false) => {
+      const allies = alliesOnly(allStats());
+      const j = JSON.stringify(allies);
+      if (!force && j === lastJson) return;
+      lastJson = j;
+      lib_default.broadcast.sendMessage(HP_CHANNEL, { allies }, { destination: "REMOTE" }).catch(() => {
+      });
+    };
+    onStats(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => send(), 150);
+    });
+    lib_default.broadcast.onMessage(HELLO_CHANNEL, () => send(true));
+    send(true);
+  });
 }
 
 // owlbear-extension/src/placement.js
@@ -4677,6 +4753,11 @@ function setBlastCentre(pos) {
   blastCentre = pos ? { x: pos.x, y: pos.y } : null;
   window.dispatchEvent(new Event("storage"));
 }
+var shellAim = null;
+function setShellAim(pos) {
+  shellAim = pos ? { x: pos.x, y: pos.y } : null;
+  window.dispatchEvent(new Event("storage"));
+}
 
 // owlbear-extension/src/rulesShare.js
 function startRulesShare() {
@@ -4706,7 +4787,8 @@ var MODES = [
   ["range", "Range readout (tap two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
   ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
   ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
-  ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"]
+  ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"],
+  ["shell", "Shotgun shell (pick shooter, tap aim)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-shell.svg"]
 ];
 var GM = { roles: ["GM"] };
 var setMode = (mode2) => {
@@ -4718,6 +4800,14 @@ var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   lastPicked = [ev.target.id];
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
+};
+var shellClick = async (_ctx, ev) => {
+  const sel = await lib_default.player.getSelection() ?? [];
+  if (!sel.length || ev.shiftKey) {
+    if (ev.target) await lib_default.player.select([ev.target.id]);
+    return;
+  }
+  setShellAim(ev.pointerPosition);
 };
 var rangeClick = async (_ctx, ev) => {
   if (!ev.target) return;
@@ -4746,7 +4836,7 @@ function startToolbar(bridge) {
           // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
           onToolClick: id === "blast" ? (_ctx, ev) => {
             setBlastCentre(ev.pointerPosition);
-          } : id === "range" ? rangeClick : selectOnClick,
+          } : id === "shell" ? shellClick : id === "range" ? rangeClick : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -4785,10 +4875,10 @@ function startToolbar(bridge) {
 
 // owlbear-extension/src/gmConditions.js
 var latest2 = {};
-var listeners = /* @__PURE__ */ new Set();
+var listeners2 = /* @__PURE__ */ new Set();
 function setGmConditions(map) {
   latest2 = map && typeof map === "object" ? map : {};
-  for (const fn of listeners) {
+  for (const fn of listeners2) {
     try {
       fn(latest2);
     } catch {
@@ -5252,26 +5342,45 @@ function startAttacks(bridge) {
     } catch {
     }
   };
+  const tell = (playerId, declId, text, stage) => lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId, playerId, text, ...stage ? { stage } : {} }, { destination: "REMOTE" }).catch(() => {
+  });
+  const beat = () => lib_default.broadcast.sendMessage(BEAT_CHANNEL, { at: Date.now() }, { destination: "REMOTE" }).catch(() => {
+  });
   lib_default.onReady(() => {
     shareRoster();
     lib_default.party.onChange(shareRoster);
+    beat();
+    setInterval(beat, BEAT_EVERY_MS);
     lib_default.broadcast.onMessage(HELLO_CHANNEL, () => {
       shareLoadouts();
+      beat();
     });
     lib_default.broadcast.onMessage(DECLARE_CHANNEL, async (ev) => {
       try {
         const d = cleanDeclaration(ev.data);
-        if (!d) return;
+        if (!d) {
+          if (ev.data?.declId) {
+            const p = (await lib_default.party.getPlayers()).find((x) => x.connectionId === ev.connectionId);
+            if (p) tell(p.id, String(ev.data.declId).slice(0, 100), "The GM could not read that action. Check the fields and try again.");
+          }
+          return;
+        }
         const players = await lib_default.party.getPlayers();
         const sender = players.find((p) => p.connectionId === ev.connectionId);
         if (!sender) return;
         const now = Date.now();
-        if (now - (lastFrom.get(sender.id) ?? 0) < 1500) return;
+        if (now - (lastFrom.get(sender.id) ?? 0) < 1500) {
+          tell(sender.id, d.declId, "Too fast: wait a second and send again.");
+          return;
+        }
         const ids = [d.fromItemId, ...d.toItemId ? [d.toItemId] : []];
         const items = await lib_default.scene.items.getItems(ids);
         const from = items.find((i) => i.id === d.fromItemId), to = items.find((i) => i.id === d.toItemId);
         const pc = pcs.find((p) => p.itemId === d.fromItemId);
-        if (!pc) return;
+        if (!pc) {
+          tell(sender.id, d.declId, "That token is not a linked player character.");
+          return;
+        }
         const msg = {
           type: "attack-declared",
           declId: d.declId,
@@ -5292,6 +5401,7 @@ function startAttacks(bridge) {
         }
         lastFrom.set(sender.id, now);
         bridge.send(msg);
+        tell(sender.id, d.declId, "Delivered. Waiting for the GM to confirm\u2026", "delivered");
       } catch {
       }
     });
@@ -5319,18 +5429,13 @@ var sdkFacade = {
   sceneReady: () => lib_default.scene.isReady(),
   getSelection: () => lib_default.player.getSelection(),
   getItems: (ids) => lib_default.scene.items.getItems(ids),
-  setHp: (ids, hp, extra = {}) => lib_default.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      const prev = d.metadata[HP_KEY] ?? {};
-      d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
-      if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
-      if (typeof extra.weaponType === "string") d.metadata[WEAPON_META] = extra.weaponType;
-      if (Array.isArray(extra.conditions)) {
-        if (extra.conditions.length) d.metadata[CONDITIONS_META] = extra.conditions;
-        else delete d.metadata[CONDITIONS_META];
-      }
-    }
-  }),
+  // HP, MOVE and weapon type stay on the GM's client (gmStats.js); metadata is public.
+  setHp: async (ids, hp, extra = {}) => {
+    setStats(ids, { hp, hpMax: extra.hpMax, team: extra.team, moveSquares: Number.isInteger(extra.moveSquares) ? extra.moveSquares : void 0, weaponType: typeof extra.weaponType === "string" ? extra.weaponType : void 0 });
+    await lib_default.scene.items.updateItems(ids, (drafts) => {
+      for (const d of drafts) writeTokenMetadata(d.metadata, extra);
+    });
+  },
   // Plain discs for now: one grid cell, named, carrying HP metadata. They sit
   // on the CHARACTER layer so the Generate / Edit menu entries apply to them.
   placeTokens: async (rows) => {
@@ -5346,7 +5451,7 @@ var sdkFacade = {
     const items = specs.map((sp) => sp.image ? buildImage(
       { url: sp.image.url, mime: sp.image.mime, width: sp.image.width, height: sp.image.height },
       { dpi: sp.image.width, offset: { x: sp.image.width / 2, y: sp.image.height / 2 } }
-    ).position(sp.position).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build() : buildShape().shapeType("CIRCLE").width(sp.size).height(sp.size).position({ x: sp.position.x - sp.size / 2, y: sp.position.y - sp.size / 2 }).fillColor(sp.fill).fillOpacity(0.92).strokeColor(sp.ring).strokeWidth(6).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build());
+    ).position(sp.position).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { linked: true, writtenAt: Date.now() } } : {}).build() : buildShape().shapeType("CIRCLE").width(sp.size).height(sp.size).position({ x: sp.position.x - sp.size / 2, y: sp.position.y - sp.size / 2 }).fillColor(sp.fill).fillOpacity(0.92).strokeColor(sp.ring).strokeWidth(6).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { linked: true, writtenAt: Date.now() } } : {}).build());
     const labels = items.map((it, i) => buildLabel().plainText(specs[i].name).fontSize(16).padding(4).position({ x: specs[i].position.x, y: specs[i].position.y + specs[i].size * 0.6 }).attachedTo(it.id).layer("TEXT").disableHit(true).build());
     await lib_default.scene.items.addItems([...items, ...labels]);
     return items.map((it, i) => ({ combatantId: specs[i].combatantId, itemId: it.id }));
@@ -5408,6 +5513,7 @@ function startClient(role, onStatus = () => {
     });
     if (role === "background") {
       startToolbar(bridge);
+      startHpShare();
       lib_default.contextMenu.create({
         id: "com.codelock.gm/mark-recurring",
         icons: [{
@@ -5563,6 +5669,13 @@ function startPlayerPanel(root) {
   let area = "head", inner = "run", moveId = "", moved = false, prone = false;
   let roll = "", dmg = "", crit = false, note = "", status = "";
   const sent = /* @__PURE__ */ new Set();
+  const delivered = /* @__PURE__ */ new Set();
+  let lastBeat = 0, pending = null, pendingTimer = null;
+  const gmUp = () => Date.now() - lastBeat < BEAT_STALE_MS;
+  const lock = () => {
+    pending = null;
+    clearTimeout(pendingTimer);
+  };
   const pinned = new URLSearchParams(location.search).has("item");
   const AUTO = ["attack", "aimed", "autofire", "reload"];
   const ROLLS = {
@@ -5665,7 +5778,8 @@ function startPlayerPanel(root) {
           <button type="button" id="dmgbtn">Roll ${esc(dmgNotation ?? "")}</button></div><div class="sub dice" id="dmgdetail">${esc(dmgDetail())}</div>
           ${parseDamageInput(dmg, dmgNotation)?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
       ${["other", "hold", "shell", "grenade", "throwObject"].includes(action) ? `<input id="note" type="text" maxlength="150" placeholder="${action === "other" ? "What are you doing?" : "Anything the GM should know (optional)"}" value="${esc(note)}">` : ""}
-      <button type="button" id="send" class="action wide" ${allowed.ok ? "" : "disabled"}>Send to GM</button>
+      <div class="sub ${gmUp() ? "" : "warn"}" id="gmstate">${gmUp() ? "GM tracker connected." : "The GM's tracker is not connected. You cannot send until it is."}</div>
+      <button type="button" id="send" class="action wide" ${allowed.ok && gmUp() && !pending ? "" : "disabled"}>${pending ? "Waiting for the GM\u2026" : "Send to GM"}</button>
       ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
       <div class="sub" id="pstatus">${esc(status)}</div>`;
     const $ = (id) => root.querySelector("#" + id);
@@ -5756,7 +5870,7 @@ function startPlayerPanel(root) {
   const send = async () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
     if (!pc) return;
-    if (!calc().allowed.ok) return;
+    if (!calc().allowed.ok || !gmUp() || pending) return;
     const declId = `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const msg = { declId, action, fromItemId: pc.itemId };
     if (action === "other") {
@@ -5810,7 +5924,16 @@ function startPlayerPanel(root) {
     dmg = "";
     crit = false;
     note = "";
-    status = "Sent. Waiting for the GM\u2026";
+    pending = declId;
+    status = "Sent. Waiting for delivery\u2026";
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => {
+      if (pending === declId && !delivered.has(declId)) {
+        lock();
+        status = "No answer from the GM's tracker. Your action was not delivered; try again.";
+        render();
+      }
+    }, 6e3);
     render();
   };
   async function refresh() {
@@ -5857,8 +5980,28 @@ function startPlayerPanel(root) {
       const d = ev.data;
       if (!d || !sent.has(d.declId) || d.playerId !== (me ?? await lib_default.player.getId())) return;
       status = String(d.text ?? "").slice(0, 600);
+      if (d.stage === "delivered") {
+        delivered.add(d.declId);
+        clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          if (pending === d.declId) {
+            lock();
+            status = "The GM has not confirmed yet. You can send again if you need to.";
+            render();
+          }
+        }, 9e4);
+      } else if (pending === d.declId) lock();
       render();
     });
+    lib_default.broadcast.onMessage(BEAT_CHANNEL, () => {
+      const was = gmUp();
+      lastBeat = Date.now();
+      if (!was) render();
+    });
+    setInterval(() => {
+      const el2 = root.querySelector("#gmstate");
+      if (el2 && el2.classList.contains("warn") === gmUp()) render();
+    }, 3e3);
     lib_default.player.onChange(() => {
       refreshTarget();
     });
