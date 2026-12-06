@@ -4036,6 +4036,7 @@ var lib_default = OBR;
 // owlbear-extension/src/handlers.js
 var HP_KEY = "com.codelock.gm/hp";
 var SCENE_KEY = "com.codelock.gm/scene";
+var WEAPON_META = "com.codelock.gm/weapon-type";
 var MOVE_META = "com.codelock.gm/move-squares";
 function summarise(item) {
   const meta = item.metadata?.[HP_KEY];
@@ -4078,7 +4079,7 @@ function createHandlers(obr) {
             items = await selectedItems();
             if (!items.length) return { type: "error", id, error: "Select a token on the map first." };
           }
-          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares });
+          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType });
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
@@ -4162,70 +4163,6 @@ function planTokens(rows, centre2, dpi) {
     size: dpi,
     image: validImage(r.image)
   }));
-}
-
-// owlbear-extension/src/rules/tablesClient.js
-var REQUEST_CHANNEL = "codelock.rules/request";
-var TABLES_CHANNEL = "codelock.rules/tables";
-var CHUNK_CHARS = 6e3;
-function toChunks(payload, id = String(Date.now())) {
-  const json = JSON.stringify(payload);
-  const of = Math.max(1, Math.ceil(json.length / CHUNK_CHARS));
-  return Array.from({ length: of }, (_, part) => ({
-    id,
-    part,
-    of,
-    chunk: json.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS)
-  }));
-}
-function createAssembler() {
-  let id = null, parts = /* @__PURE__ */ new Map(), of = 0;
-  return function add(msg) {
-    if (!msg || typeof msg.id !== "string" || !Number.isInteger(msg.part) || !Number.isInteger(msg.of) || msg.of < 1 || msg.of > 20 || msg.part < 0 || msg.part >= msg.of || typeof msg.chunk !== "string") return null;
-    if (msg.id !== id) {
-      id = msg.id;
-      parts = /* @__PURE__ */ new Map();
-      of = msg.of;
-    }
-    parts.set(msg.part, msg.chunk);
-    if (parts.size < of) return null;
-    try {
-      const out = JSON.parse(Array.from({ length: of }, (_, i) => parts.get(i)).join(""));
-      return out && Array.isArray(out.tables) ? out : null;
-    } catch {
-      return null;
-    }
-  };
-}
-function searchTables(payload, query) {
-  const q = String(query ?? "").trim().toLowerCase();
-  if (!payload) return [];
-  return payload.tables.flatMap((t) => {
-    if (!q || t.title.toLowerCase().includes(q)) return [t];
-    const rows = t.rows.filter((r) => r.label.toLowerCase().includes(q));
-    return rows.length ? [{ ...t, rows }] : [];
-  });
-}
-
-// owlbear-extension/src/rulesShare.js
-function startRulesShare() {
-  let payload = null;
-  const push = async () => {
-    if (!payload) return;
-    const id = String(Date.now());
-    for (const c of toChunks(payload, id)) {
-      await lib_default.broadcast.sendMessage(TABLES_CHANNEL, c, { destination: "REMOTE" });
-    }
-  };
-  lib_default.onReady(() => {
-    lib_default.broadcast.onMessage(REQUEST_CHANNEL, () => {
-      push();
-    });
-  });
-  return { set: (p) => {
-    payload = p;
-    if (lib_default.isReady) push();
-  } };
 }
 
 // owlbear-extension/src/rules/tips.js
@@ -4343,9 +4280,84 @@ var TIPS = {
   }
 };
 
+// owlbear-extension/src/rules/tablesClient.js
+var REQUEST_CHANNEL = "codelock.rules/request";
+var TABLES_CHANNEL = "codelock.rules/tables";
+var CHUNK_CHARS = 6e3;
+function toChunks(payload, id = String(Date.now())) {
+  const json = JSON.stringify(payload);
+  const of = Math.max(1, Math.ceil(json.length / CHUNK_CHARS));
+  return Array.from({ length: of }, (_, part) => ({
+    id,
+    part,
+    of,
+    chunk: json.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS)
+  }));
+}
+function createAssembler() {
+  let id = null, parts = /* @__PURE__ */ new Map(), of = 0;
+  return function add(msg) {
+    if (!msg || typeof msg.id !== "string" || !Number.isInteger(msg.part) || !Number.isInteger(msg.of) || msg.of < 1 || msg.of > 20 || msg.part < 0 || msg.part >= msg.of || typeof msg.chunk !== "string") return null;
+    if (msg.id !== id) {
+      id = msg.id;
+      parts = /* @__PURE__ */ new Map();
+      of = msg.of;
+    }
+    parts.set(msg.part, msg.chunk);
+    if (parts.size < of) return null;
+    try {
+      const out = JSON.parse(Array.from({ length: of }, (_, i) => parts.get(i)).join(""));
+      return out && Array.isArray(out.tables) ? out : null;
+    } catch {
+      return null;
+    }
+  };
+}
+function searchTables(payload, query) {
+  const q = String(query ?? "").trim().toLowerCase();
+  if (!payload) return [];
+  return payload.tables.flatMap((t) => {
+    if (!q || t.title.toLowerCase().includes(q)) return [t];
+    const rows = t.rows.filter((r) => r.label.toLowerCase().includes(q));
+    return rows.length ? [{ ...t, rows }] : [];
+  });
+}
+
 // owlbear-extension/src/overlay.js
 var MODE_KEY = "codelock.overlay.mode";
 var MOVE_KEY = "codelock.overlay.move";
+var rulesPayload = null;
+function setRulesPayload(p) {
+  rulesPayload = p;
+  window.dispatchEvent(new Event("storage"));
+}
+var blastCentre = null;
+function setBlastCentre(pos) {
+  blastCentre = pos ? { x: pos.x, y: pos.y } : null;
+  window.dispatchEvent(new Event("storage"));
+}
+
+// owlbear-extension/src/rulesShare.js
+function startRulesShare() {
+  let payload = null;
+  const push = async () => {
+    if (!payload) return;
+    const id = String(Date.now());
+    for (const c of toChunks(payload, id)) {
+      await lib_default.broadcast.sendMessage(TABLES_CHANNEL, c, { destination: "REMOTE" });
+    }
+  };
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(REQUEST_CHANNEL, () => {
+      push();
+    });
+  });
+  return { set: (p) => {
+    payload = p;
+    setRulesPayload(p);
+    if (lib_default.isReady) push();
+  } };
+}
 
 // owlbear-extension/src/toolbar.js
 var TOOL = "com.codelock.gm/tool";
@@ -4380,7 +4392,10 @@ function startToolbar(bridge) {
         await lib_default.tool.createMode({
           id: `com.codelock.gm/mode-${id}`,
           icons: [{ icon, label, filter: { ...GM, activeTools: [TOOL] } }],
-          onToolClick: selectOnClick,
+          // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
+          onToolClick: id === "blast" ? (_ctx, ev) => {
+            setBlastCentre(ev.pointerPosition);
+          } : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -4505,6 +4520,7 @@ var sdkFacade = {
       const prev = d.metadata[HP_KEY] ?? {};
       d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
       if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
+      if (typeof extra.weaponType === "string") d.metadata[WEAPON_META] = extra.weaponType;
     }
   }),
   // Plain discs for now: one grid cell, named, carrying HP metadata. They sit

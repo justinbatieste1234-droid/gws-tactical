@@ -3805,6 +3805,54 @@ var LabelBuilder = class extends GenericItemBuilder {
   }
 };
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/LineBuilder.js
+var LineBuilder = class extends GenericItemBuilder {
+  constructor(player) {
+    super(player);
+    this._style = {
+      strokeColor: "black",
+      strokeOpacity: 1,
+      strokeWidth: 5,
+      strokeDash: []
+    };
+    this._startPosition = { x: 0, y: 0 };
+    this._endPosition = { x: 0, y: 0 };
+    this._item.layer = "DRAWING";
+    this._item.name = "Line";
+  }
+  style(style) {
+    this._style = style;
+    return this.self();
+  }
+  strokeColor(strokeColor) {
+    this._style.strokeColor = strokeColor;
+    return this.self();
+  }
+  strokeOpacity(strokeOpacity) {
+    this._style.strokeOpacity = strokeOpacity;
+    return this.self();
+  }
+  strokeWidth(strokeWidth) {
+    this._style.strokeWidth = strokeWidth;
+    return this.self();
+  }
+  strokeDash(strokeDash) {
+    this._style.strokeDash = strokeDash;
+    return this.self();
+  }
+  startPosition(startPosition) {
+    this._startPosition = startPosition;
+    return this.self();
+  }
+  endPosition(endPosition) {
+    this._endPosition = endPosition;
+    return this.self();
+  }
+  build() {
+    return Object.assign(Object.assign({}, this._item), { type: "LINE", startPosition: this._startPosition, endPosition: this._endPosition, style: this._style });
+  }
+};
+
 // node_modules/@owlbear-rodeo/sdk/lib/builders/ShapeBuilder.js
 var ShapeBuilder = class extends GenericItemBuilder {
   constructor(player) {
@@ -4028,6 +4076,9 @@ function buildImage(image, grid) {
 function buildLabel() {
   return new LabelBuilder(playerApi);
 }
+function buildLine() {
+  return new LineBuilder(playerApi);
+}
 function buildShape() {
   return new ShapeBuilder(playerApi);
 }
@@ -4036,6 +4087,7 @@ var lib_default = OBR;
 // owlbear-extension/src/handlers.js
 var HP_KEY = "com.codelock.gm/hp";
 var SCENE_KEY = "com.codelock.gm/scene";
+var WEAPON_META = "com.codelock.gm/weapon-type";
 var MOVE_META = "com.codelock.gm/move-squares";
 function summarise(item) {
   const meta = item.metadata?.[HP_KEY];
@@ -4078,7 +4130,7 @@ function createHandlers(obr) {
             items = await selectedItems();
             if (!items.length) return { type: "error", id, error: "Select a token on the map first." };
           }
-          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares });
+          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType });
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
@@ -4185,42 +4237,6 @@ function planHpBars(tracked, fixedHeight) {
   return out;
 }
 
-// owlbear-extension/src/rules/tablesClient.js
-var REQUEST_CHANNEL = "codelock.rules/request";
-var TABLES_CHANNEL = "codelock.rules/tables";
-var CHUNK_CHARS = 6e3;
-function toChunks(payload, id = String(Date.now())) {
-  const json = JSON.stringify(payload);
-  const of = Math.max(1, Math.ceil(json.length / CHUNK_CHARS));
-  return Array.from({ length: of }, (_, part) => ({
-    id,
-    part,
-    of,
-    chunk: json.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS)
-  }));
-}
-
-// owlbear-extension/src/rulesShare.js
-function startRulesShare() {
-  let payload = null;
-  const push = async () => {
-    if (!payload) return;
-    const id = String(Date.now());
-    for (const c of toChunks(payload, id)) {
-      await lib_default.broadcast.sendMessage(TABLES_CHANNEL, c, { destination: "REMOTE" });
-    }
-  };
-  lib_default.onReady(() => {
-    lib_default.broadcast.onMessage(REQUEST_CHANNEL, () => {
-      push();
-    });
-  });
-  return { set: (p) => {
-    payload = p;
-    if (lib_default.isReady) push();
-  } };
-}
-
 // owlbear-extension/src/rules/scale.js
 var METERS_PER_SQUARE = 2;
 var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
@@ -4248,14 +4264,60 @@ function squareRect(posCentre, radiusSquares, dpi) {
 }
 var suppressionRadiusSquares = () => Math.floor(SUPPRESSIVE_FIRE_M / 2);
 var blastRadiusSquares = () => BLAST_HALF_WIDTH_SQUARES;
+function bandTone(bandIdx) {
+  if (bandIdx < 0) return "dim";
+  return ["green", "green", "cyan", "cyan", "amber", "amber", "danger", "danger"][bandIdx] ?? "danger";
+}
+function rangeCardLines(readout, bandLabel, dv) {
+  const lines = [`${readout.squares} sq  |  ${readout.meters} m`];
+  if (bandLabel) lines.push(`Band ${bandLabel} m`);
+  if (dv) lines.push(`${dv.label}: DV ${dv.dv}`);
+  return lines;
+}
+
+// owlbear-extension/src/rules/tablesClient.js
+var REQUEST_CHANNEL = "codelock.rules/request";
+var TABLES_CHANNEL = "codelock.rules/tables";
+var CHUNK_CHARS = 6e3;
+function toChunks(payload, id = String(Date.now())) {
+  const json = JSON.stringify(payload);
+  const of = Math.max(1, Math.ceil(json.length / CHUNK_CHARS));
+  return Array.from({ length: of }, (_, part) => ({
+    id,
+    part,
+    of,
+    chunk: json.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS)
+  }));
+}
+var WEAPON_ALIAS = { sniper: "sniper_rifle", shotgun: "shotgun_slug", rocket: "rocket_launcher" };
+function dvFromPayload(payload, weaponType, meters) {
+  if (!payload || !Array.isArray(payload.bands) || typeof weaponType !== "string") return null;
+  const table = payload.tables?.find((t) => t.id === "dv.single");
+  const id = WEAPON_ALIAS[weaponType] ?? weaponType;
+  const row = table?.rows.find((r) => r.id === id);
+  const i = payload.bands.findIndex((b) => meters <= b.max);
+  const dv = row && i >= 0 ? row.cells[i] : null;
+  return Number.isInteger(dv) ? { dv, label: row.label } : null;
+}
 
 // owlbear-extension/src/overlay.js
 var MODE_KEY = "codelock.overlay.mode";
 var MOVE_KEY = "codelock.overlay.move";
 var MOVE_META2 = "com.codelock.gm/move-squares";
+var WEAPON_META2 = "com.codelock.gm/weapon-type";
+var rulesPayload = null;
+function setRulesPayload(p) {
+  rulesPayload = p;
+  window.dispatchEvent(new Event("storage"));
+}
 var TAG = "com.codelock.gm/overlay";
 var ring = (rect2, color, dash = []) => buildShape().shapeType("RECTANGLE").position({ x: rect2.x, y: rect2.y }).width(rect2.width).height(rect2.height).fillOpacity(0.08).fillColor(color).strokeColor(color).strokeWidth(3).strokeDash(dash).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
 var label = (pos, text) => buildLabel().plainText(text).position(pos).fontSize(18).padding(6).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+var blastCentre = null;
+function setBlastCentre(pos) {
+  blastCentre = pos ? { x: pos.x, y: pos.y } : null;
+  window.dispatchEvent(new Event("storage"));
+}
 function startOverlay() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
@@ -4274,7 +4336,23 @@ function startOverlay() {
         }
         if (!await lib_default.scene.isReady()) return;
         const mode = localStorage.getItem(MODE_KEY) || "off";
+        if (mode !== "blast") blastCentre = null;
         if (mode === "off") return;
+        if (mode === "blast") {
+          if (!blastCentre) return;
+          const dpi2 = await lib_default.scene.grid.getDpi();
+          const scale2 = await lib_default.scene.grid.getScale();
+          const warn2 = scale2?.parsed?.multiplier === 2 ? "" : `
+(grid scale ${scale2?.raw ?? "?"}, rules assume 2 m)`;
+          const c = cellCentre(cellOf(blastCentre, dpi2), dpi2);
+          const blast = [
+            ring(squareRect(c, blastRadiusSquares(), dpi2), "#d29922"),
+            label({ x: c.x, y: c.y - 3.5 * dpi2 }, `Blast 10x10 m (5x5 sq)${warn2}`)
+          ];
+          drawn = blast.map((i) => i.id);
+          await lib_default.scene.local.addItems(blast);
+          return;
+        }
         const ids = await lib_default.player.getSelection() ?? [];
         if (!ids.length) return;
         const items = await lib_default.scene.items.getItems(ids);
@@ -4285,9 +4363,20 @@ function startOverlay() {
         const out = [];
         if (mode === "range" && items.length === 2) {
           const [a, b] = items;
-          const r = rangeReadout(a.position, b.position, dpi);
-          const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 };
-          out.push(label(mid, `${r.squares} sq / ${r.meters} m${r.band ? " (" + r.band.replace("r", "").replace("_", "-") + " m band)" : ""}${warn}`));
+          const bands = rulesPayload?.bands ?? null;
+          const r = rangeReadout(a.position, b.position, dpi, bands);
+          const bi = bands ? bands.findIndex((x) => x.id === r.band) : -1;
+          const colour = { green: THEME.green, cyan: THEME.cyan, amber: THEME.amber, danger: THEME.danger, dim: THEME.dim }[bandTone(bi)];
+          const shooter = items.find((i) => i.metadata?.[WEAPON_META2]) ?? null;
+          const dv = shooter ? dvFromPayload(rulesPayload, shooter.metadata[WEAPON_META2], r.meters) : null;
+          const bandText = r.band ? r.band.replace("r", "").replace("_", "-") : null;
+          const ca = cellCentre(cellOf(a.position, dpi), dpi), cb = cellCentre(cellOf(b.position, dpi), dpi);
+          const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
+          const line = (w, o) => buildLine().startPosition(ca).endPosition(cb).strokeColor(colour).strokeWidth(w).strokeOpacity(o).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+          const cell = (c) => ring(squareRect(c, 0, dpi), colour);
+          const card = buildLabel().plainText(rangeCardLines(r, bandText, dv).join("\n")).position({ x: mid.x, y: mid.y - dpi * 0.6 }).fontSize(18).fontWeight(700).padding(8).fillColor(colour).backgroundColor(THEME.card).backgroundOpacity(0.92).cornerRadius(8).strokeColor(THEME.bg).strokeWidth(0).pointerDirection("DOWN").pointerWidth(14).pointerHeight(10).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+          out.push(line(14, 0.18), line(4, 0.95), cell(ca), cell(cb), card);
+          if (warn) out.push(label({ x: mid.x, y: mid.y + dpi * 0.5 }, warn.trim()));
         } else if (items.length === 1) {
           const t = items[0];
           const c = cellCentre(cellOf(t.position, dpi), dpi);
@@ -4300,11 +4389,6 @@ function startOverlay() {
             out.push(
               ring(squareRect(c, r, dpi), "#f85149"),
               label({ x: c.x, y: c.y - (r + 1.5) * dpi }, `Suppressive fire 25 m (${r} sq)${warn}`)
-            );
-          } else if (mode === "blast") {
-            out.push(
-              ring(squareRect(c, blastRadiusSquares(), dpi), "#d29922"),
-              label({ x: c.x, y: c.y - 3.5 * dpi }, `Blast 10x10 m${warn}`)
             );
           }
         }
@@ -4326,6 +4410,28 @@ function startOverlay() {
     window.addEventListener("storage", redraw);
     redraw();
   });
+}
+
+// owlbear-extension/src/rulesShare.js
+function startRulesShare() {
+  let payload = null;
+  const push = async () => {
+    if (!payload) return;
+    const id = String(Date.now());
+    for (const c of toChunks(payload, id)) {
+      await lib_default.broadcast.sendMessage(TABLES_CHANNEL, c, { destination: "REMOTE" });
+    }
+  };
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(REQUEST_CHANNEL, () => {
+      push();
+    });
+  });
+  return { set: (p) => {
+    payload = p;
+    setRulesPayload(p);
+    if (lib_default.isReady) push();
+  } };
 }
 
 // owlbear-extension/src/toolbar.js
@@ -4361,7 +4467,10 @@ function startToolbar(bridge) {
         await lib_default.tool.createMode({
           id: `com.codelock.gm/mode-${id}`,
           icons: [{ icon, label: label2, filter: { ...GM, activeTools: [TOOL] } }],
-          onToolClick: selectOnClick,
+          // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
+          onToolClick: id === "blast" ? (_ctx, ev) => {
+            setBlastCentre(ev.pointerPosition);
+          } : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -4493,6 +4602,7 @@ var sdkFacade = {
       const prev = d.metadata[HP_KEY] ?? {};
       d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
       if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
+      if (typeof extra.weaponType === "string") d.metadata[WEAPON_META] = extra.weaponType;
     }
   }),
   // Plain discs for now: one grid cell, named, carrying HP metadata. They sit
