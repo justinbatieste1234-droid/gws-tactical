@@ -4165,6 +4165,20 @@ function planTokens(rows, centre2, dpi) {
   }));
 }
 
+// owlbear-extension/src/rules/scale.js
+var METERS_PER_SQUARE = 2;
+var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
+
+// owlbear-extension/src/rules/overlayPlan.js
+var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
+var cellDistance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+function rangeReadout(posA, posB, dpi, bands = null) {
+  const squares = cellDistance(cellOf(posA, dpi), cellOf(posB, dpi));
+  const meters = squaresToMeters(squares);
+  const i = bands ? bands.findIndex((b) => meters <= b.max) : -1;
+  return { squares, meters, band: i < 0 ? null : bands[i].id };
+}
+
 // owlbear-extension/src/rules/tips.js
 var TIPS = {
   // ── Overlays
@@ -4321,6 +4335,16 @@ function searchTables(payload, query) {
     const rows = t.rows.filter((r) => r.label.toLowerCase().includes(q));
     return rows.length ? [{ ...t, rows }] : [];
   });
+}
+var WEAPON_ALIAS = { sniper: "sniper_rifle", shotgun: "shotgun_slug", rocket: "rocket_launcher" };
+function dvFromPayload(payload, weaponType, meters) {
+  if (!payload || !Array.isArray(payload.bands) || typeof weaponType !== "string") return null;
+  const table = payload.tables?.find((t) => t.id === "dv.single");
+  const id = WEAPON_ALIAS[weaponType] ?? weaponType;
+  const row = table?.rows.find((r) => r.id === id);
+  const i = payload.bands.findIndex((b) => meters <= b.max);
+  const dv = row && i >= 0 ? row.cells[i] : null;
+  return Number.isInteger(dv) ? { dv, label: row.label } : null;
 }
 
 // owlbear-extension/src/overlay.js
@@ -4509,6 +4533,138 @@ async function announceAttack(fx) {
   }
 }
 
+// owlbear-extension/src/attackRelay.js
+var HELLO_CHANNEL = "codelock.atk/hello";
+var LOADOUT_CHANNEL = "codelock.atk/loadouts";
+var DECLARE_CHANNEL = "codelock.atk/declare";
+var RESULT_CHANNEL = "codelock.atk/result";
+function rollD10Check(rng2 = Math.random) {
+  const d = () => Math.floor(rng2() * 10) + 1;
+  const first = d();
+  if (first === 10) {
+    let t = first, n = d();
+    t += n;
+    while (n === 10) {
+      n = d();
+      t += n;
+    }
+    return t;
+  }
+  if (first === 1) {
+    let t = first, n = d();
+    t -= n;
+    while (n === 1) {
+      n = d();
+      t -= n;
+    }
+    return t;
+  }
+  return first;
+}
+function rollNotation(text, rng2 = Math.random) {
+  const m = /^\s*(\d{1,2})\s*d\s*(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$/i.exec(String(text ?? ""));
+  if (!m) return null;
+  const n = +m[1], sides = +m[2], bonus = m[3] ? +m[3].replace(/\s+/g, "") : 0;
+  if (n < 1 || n > 20 || sides < 2) return null;
+  const dice = Array.from({ length: n }, () => Math.floor(rng2() * sides) + 1);
+  return { dice, total: dice.reduce((a, b) => a + b, 0) + bonus, hasCrit: sides === 6 && dice.filter((x) => x === 6).length >= 2 };
+}
+var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
+var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+function cleanDeclaration(d) {
+  if (!d || typeof d !== "object") return null;
+  const action = d.action ?? "attack";
+  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
+  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
+  if (action === "other") {
+    if (!str(d.note, 200)) return null;
+    out.note = d.note;
+    return out;
+  }
+  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
+  out.weaponIdx = d.weaponIdx;
+  if (action === "reload") return out;
+  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
+  out.toItemId = d.toItemId;
+  if (d.roll !== void 0) {
+    if (!num(d.roll, -30, 60)) return null;
+    out.roll = d.roll;
+  }
+  if (d.dmgTotal !== void 0) {
+    if (!num(d.dmgTotal, 0, 300)) return null;
+    out.dmgTotal = d.dmgTotal;
+  }
+  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  return out;
+}
+var ownsToken = (playerId, item) => !!playerId && !!item && item.createdUserId === playerId;
+
+// owlbear-extension/src/attacks.js
+function startAttacks(bridge) {
+  let pcs = [];
+  const lastFrom = /* @__PURE__ */ new Map();
+  const shareLoadouts = () => lib_default.broadcast.sendMessage(LOADOUT_CHANNEL, { pcs }, { destination: "REMOTE" }).catch(() => {
+  });
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(HELLO_CHANNEL, () => {
+      shareLoadouts();
+    });
+    lib_default.broadcast.onMessage(DECLARE_CHANNEL, async (ev) => {
+      try {
+        const d = cleanDeclaration(ev.data);
+        if (!d) return;
+        const players = await lib_default.party.getPlayers();
+        const sender = players.find((p) => p.connectionId === ev.connectionId);
+        if (!sender) return;
+        const now = Date.now();
+        if (now - (lastFrom.get(sender.id) ?? 0) < 1500) return;
+        const ids = [d.fromItemId, ...d.toItemId ? [d.toItemId] : []];
+        const items = await lib_default.scene.items.getItems(ids);
+        const from = items.find((i) => i.id === d.fromItemId), to = items.find((i) => i.id === d.toItemId);
+        if (!ownsToken(sender.id, from)) return;
+        if (!pcs.some((p) => p.itemId === d.fromItemId)) return;
+        const msg = {
+          type: "attack-declared",
+          declId: d.declId,
+          action: d.action,
+          fromItemId: d.fromItemId,
+          playerId: sender.id,
+          playerName: String(sender.name ?? "").slice(0, 100)
+        };
+        if (d.action === "other") msg.note = d.note;
+        else {
+          msg.weaponIdx = d.weaponIdx;
+          if (d.action === "attack") {
+            if (!to) return;
+            const dpi = await lib_default.scene.grid.getDpi();
+            msg.toItemId = d.toItemId;
+            msg.meters = rangeReadout(from.position, to.position, dpi).meters;
+            for (const k of ["roll", "dmgTotal", "dmgCrit"]) if (d[k] !== void 0) msg[k] = d[k];
+          }
+        }
+        lastFrom.set(sender.id, now);
+        bridge.send(msg);
+      } catch {
+      }
+    });
+  });
+  return {
+    handle(msg) {
+      if (msg?.type === "loadouts") {
+        pcs = msg.pcs;
+        shareLoadouts();
+        return true;
+      }
+      if (msg?.type === "declared-result") {
+        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text }, { destination: "REMOTE" }).catch(() => {
+        });
+        return true;
+      }
+      return false;
+    }
+  };
+}
+
 // owlbear-extension/src/client.js
 var sdkFacade = {
   getRole: () => lib_default.player.getRole(),
@@ -4554,6 +4710,7 @@ function startClient(role, onStatus = () => {
   lib_default.onReady(async () => {
     const { handle } = createHandlers(sdkFacade);
     const rules = role === "background" ? startRulesShare() : null;
+    const attacks = role === "background" ? startAttacks(bridge) : null;
     bridge.onMessage(async (msg) => {
       if (msg?.type === "set-rules-tables") {
         rules?.set(msg.payload);
@@ -4563,6 +4720,7 @@ function startClient(role, onStatus = () => {
         announceAttack(msg);
         return;
       }
+      if (attacks?.handle(msg)) return;
       const reply = await handle(msg);
       if (reply) bridge.send(reply);
     });
@@ -4657,24 +4815,25 @@ function startClient(role, onStatus = () => {
 }
 
 // owlbear-extension/src/rulesPanel.js
-function startRulesPanel(root) {
+function startRulesPanel(root, onPayload = () => {
+}) {
   root.innerHTML = '<input id="q" type="search" placeholder="Search tables\u2026" aria-label="Search rules tables"><div id="status" class="sub">Asking the GM\u2026</div><div id="out"></div>';
   const q = root.querySelector("#q"), status = root.querySelector("#status"), out = root.querySelector("#out");
   const add = createAssembler();
   let payload = null;
-  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const tipHits = () => {
     const needle = q.value.trim().toLowerCase();
     return Object.values(TIPS).filter((t) => !needle || `${t.title} ${t.text}`.toLowerCase().includes(needle));
   };
-  const renderTips = () => tipHits().map((t) => `<div class="tip"><b>${esc(t.title)}</b><br>${esc(t.text)}<br><small>${esc(t.source)}</small></div>`).join("");
+  const renderTips = () => tipHits().map((t) => `<div class="tip"><b>${esc2(t.title)}</b><br>${esc2(t.text)}<br><small>${esc2(t.source)}</small></div>`).join("");
   const render = () => {
     const hits = payload ? searchTables(payload, q.value) : [];
     const tips = tipHits();
     status.textContent = hits.length || tips.length ? payload ? "" : status.textContent : "No match.";
-    out.innerHTML = (tips.length ? `<div class="label">Rules</div>${renderTips()}` : "") + hits.map((t) => `<div class="label">${esc(t.title)} <small>${esc(t.source)}</small></div>
-      <table><tr><th></th>${t.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
-      ${t.rows.map((r) => `<tr><th>${esc(r.label)}</th>${r.cells.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`).join("");
+    out.innerHTML = (tips.length ? `<div class="label">Rules</div>${renderTips()}` : "") + hits.map((t) => `<div class="label">${esc2(t.title)} <small>${esc2(t.source)}</small></div>
+      <table><tr><th></th>${t.columns.map((c) => `<th>${esc2(c)}</th>`).join("")}</tr>
+      ${t.rows.map((r) => `<tr><th>${esc2(r.label)}</th>${r.cells.map((c) => `<td>${esc2(c)}</td>`).join("")}</tr>`).join("")}</table>`).join("");
   };
   render();
   q.oninput = render;
@@ -4683,6 +4842,7 @@ function startRulesPanel(root) {
       const p = add(ev.data);
       if (p) {
         payload = p;
+        onPayload(p);
         render();
       }
     });
@@ -4700,6 +4860,192 @@ function startRulesPanel(root) {
   });
 }
 
+// owlbear-extension/src/playerPanel.js
+var esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function startPlayerPanel(root) {
+  let pcs = [], mine = [], payload = null, me = null;
+  let action = "attack", pcIdx = 0, wIdx = 0, target = null, meters = null;
+  let roll = "", dmg = "", crit = false, note = "", status = "";
+  const sent = /* @__PURE__ */ new Set();
+  const calc = () => {
+    const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
+    const dv = w && !w.melee && meters != null ? dvFromPayload(payload, w.typeId, meters) : null;
+    const rollN = roll === "" ? null : Number(roll);
+    const total = w && Number.isFinite(rollN) && Number.isFinite(w.cn) ? w.cn + rollN : null;
+    const hit = total != null && dv != null ? total > dv : null;
+    const preview = action !== "attack" || !w ? "" : w.melee ? total != null ? `CN ${w.cn} + ${rollN} = ${total} (the defender rolls Evasion)` : "" : total != null ? `CN ${w.cn} + ${rollN} = ${total}${dv != null ? ` vs DV ${dv} \u2192 ${hit ? "HIT" : "MISS"}` : " (range DV unknown; the GM will check)"}` : "";
+    const showDmg = !!w && (w.melee || hit !== false);
+    return { pc, w, preview, showDmg };
+  };
+  let shownDmg = false;
+  const render = () => {
+    const { pc, w, preview, showDmg } = calc();
+    shownDmg = showDmg;
+    if (!pc) {
+      root.innerHTML = '<div class="sub">No character of yours is linked yet. Ask the GM to link your token in the tracker.</div>';
+      return;
+    }
+    const btn = (id, label) => `<button type="button" data-act="${id}" class="${action === id ? "action" : ""}">${label}</button>`;
+    root.innerHTML = `
+      ${mine.length > 1 ? `<select id="pc">${mine.map((p, i) => `<option value="${i}" ${i === pcIdx ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : `<div class="label">${esc(pc.name)}</div>`}
+      <div class="grid">${btn("attack", "Attack")}${btn("reload", "Reload")}${btn("other", "Other")}</div>
+      ${action !== "other" ? `<select id="weapon">${pc.weapons.map((x, i) => `<option value="${i}" ${i === wIdx ? "selected" : ""}>${esc(x.name)} \xB7 ${esc(x.dmg)}${x.ammo ? " \xB7 " + esc(x.ammo) : ""}</option>`).join("")}</select>` : ""}
+      ${action === "attack" ? `
+        <div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>
+        <div class="grid"><input id="roll" type="number" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
+          <button type="button" id="rollbtn">Roll d10</button></div>
+        <div class="sub" id="preview">${esc(preview)}</div>
+        ${showDmg ? `<div class="grid"><input id="dmg" type="number" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
+          <button type="button" id="dmgbtn">Roll ${esc(w.dmg)}</button></div>
+          <label><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}` : ""}
+      ${action === "other" ? `<input id="note" type="text" maxlength="200" placeholder="What are you doing?" value="${esc(note)}">` : ""}
+      <button type="button" id="send" class="action">Send to GM</button>
+      <div class="sub" id="pstatus">${esc(status)}</div>`;
+    const $ = (id) => root.querySelector("#" + id);
+    root.querySelectorAll("[data-act]").forEach((b) => {
+      b.onclick = () => {
+        action = b.dataset.act;
+        status = "";
+        render();
+      };
+    });
+    if ($("pc")) $("pc").onchange = (e) => {
+      pcIdx = +e.target.value;
+      wIdx = 0;
+      refreshTarget();
+    };
+    if ($("weapon")) $("weapon").onchange = (e) => {
+      wIdx = +e.target.value;
+      render();
+    };
+    if ($("roll")) $("roll").oninput = (e) => {
+      roll = e.target.value;
+      const c = calc();
+      if (c.showDmg !== shownDmg) {
+        render();
+        const r = root.querySelector("#roll");
+        r?.focus();
+      } else $("preview").textContent = c.preview;
+    };
+    if ($("rollbtn")) $("rollbtn").onclick = () => {
+      roll = String(rollD10Check());
+      render();
+    };
+    if ($("dmg")) $("dmg").oninput = (e) => {
+      dmg = e.target.value;
+    };
+    if ($("dmgbtn")) $("dmgbtn").onclick = () => {
+      const r = rollNotation(w.dmg);
+      if (r) {
+        dmg = String(r.total);
+        crit = r.hasCrit;
+        render();
+      } else status = `Type the damage: ${w.dmg} is not a dice roll.`;
+    };
+    if ($("crit")) $("crit").onchange = (e) => {
+      crit = e.target.checked;
+    };
+    if ($("note")) $("note").oninput = (e) => {
+      note = e.target.value;
+    };
+    $("send").onclick = send;
+  };
+  const send = async () => {
+    const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
+    if (!pc) return;
+    const declId = `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const msg = { declId, action, fromItemId: pc.itemId };
+    if (action === "other") {
+      if (!note.trim()) {
+        status = "Say what you are doing.";
+        return render();
+      }
+      msg.note = note.trim().slice(0, 200);
+    } else {
+      msg.weaponIdx = wIdx;
+      if (action === "attack") {
+        if (!target) {
+          status = "Select a target token first.";
+          return render();
+        }
+        if (roll === "" || !Number.isFinite(Number(roll))) {
+          status = "Roll or type your d10 first.";
+          return render();
+        }
+        msg.toItemId = target.id;
+        msg.roll = Number(roll);
+        if (dmg !== "" && Number.isFinite(Number(dmg))) {
+          msg.dmgTotal = Number(dmg);
+          msg.dmgCrit = crit;
+        }
+      }
+    }
+    await lib_default.broadcast.sendMessage(DECLARE_CHANNEL, msg, { destination: "REMOTE" });
+    sent.add(declId);
+    roll = "";
+    dmg = "";
+    crit = false;
+    note = "";
+    status = "Sent. Waiting for the GM\u2026";
+    render();
+  };
+  async function refresh() {
+    me = me ?? await lib_default.player.getId();
+    if (!pcs.length) {
+      mine = [];
+      return render();
+    }
+    const items = await lib_default.scene.items.getItems(pcs.map((p) => p.itemId));
+    const ownIds = new Set(items.filter((i) => i.createdUserId === me).map((i) => i.id));
+    mine = pcs.filter((p) => ownIds.has(p.itemId));
+    if (pcIdx >= mine.length) pcIdx = 0;
+    await refreshTarget();
+  }
+  async function refreshTarget() {
+    const pc = mine[pcIdx];
+    const sel = await lib_default.player.getSelection() ?? [];
+    const id = sel.find((i) => i !== pc?.itemId && !mine.some((p) => p.itemId === i));
+    target = null;
+    meters = null;
+    if (id && pc) {
+      const [t, from] = await Promise.all([lib_default.scene.items.getItems([id]), lib_default.scene.items.getItems([pc.itemId])]);
+      if (t[0] && from[0]) {
+        const dpi = await lib_default.scene.grid.getDpi();
+        target = { id, name: t[0].name || "token" };
+        meters = rangeReadout(from[0].position, t[0].position, dpi).meters;
+      }
+    }
+    render();
+  }
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(LOADOUT_CHANNEL, (ev) => {
+      if (Array.isArray(ev.data?.pcs)) {
+        pcs = ev.data.pcs;
+        refresh();
+      }
+    });
+    lib_default.broadcast.onMessage(RESULT_CHANNEL, async (ev) => {
+      const d = ev.data;
+      if (!d || !sent.has(d.declId) || d.playerId !== (me ?? await lib_default.player.getId())) return;
+      status = String(d.text ?? "").slice(0, 600);
+      render();
+    });
+    lib_default.player.onChange(() => {
+      refreshTarget();
+    });
+    lib_default.scene.items.onChange(() => {
+      refresh();
+    });
+    lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" });
+    render();
+  });
+  render();
+  return { setPayload: (p) => {
+    payload = p;
+    render();
+  } };
+}
+
 // owlbear-extension/src/popover.js
 var el = document.getElementById("status");
 startClient("popover", (status) => {
@@ -4707,8 +5053,10 @@ startClient("popover", (status) => {
   el.textContent = status === "bridge" ? "Connected to the GWS tracker." : "Rules lookup (tables come from your GM).";
   if (status !== "bridge") {
     document.getElementById("gm").hidden = true;
+    document.getElementById("player").hidden = false;
     document.getElementById("rules").hidden = false;
-    startRulesPanel(document.getElementById("rules"));
+    const player = startPlayerPanel(document.getElementById("player"));
+    startRulesPanel(document.getElementById("rules"), (p) => player.setPayload(p));
   }
 });
 var tb = document.createElement("div");

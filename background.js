@@ -4591,6 +4591,107 @@ async function announceAttack(fx) {
   }
 }
 
+// owlbear-extension/src/attackRelay.js
+var HELLO_CHANNEL = "codelock.atk/hello";
+var LOADOUT_CHANNEL = "codelock.atk/loadouts";
+var DECLARE_CHANNEL = "codelock.atk/declare";
+var RESULT_CHANNEL = "codelock.atk/result";
+var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
+var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+function cleanDeclaration(d) {
+  if (!d || typeof d !== "object") return null;
+  const action = d.action ?? "attack";
+  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
+  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
+  if (action === "other") {
+    if (!str(d.note, 200)) return null;
+    out.note = d.note;
+    return out;
+  }
+  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
+  out.weaponIdx = d.weaponIdx;
+  if (action === "reload") return out;
+  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
+  out.toItemId = d.toItemId;
+  if (d.roll !== void 0) {
+    if (!num(d.roll, -30, 60)) return null;
+    out.roll = d.roll;
+  }
+  if (d.dmgTotal !== void 0) {
+    if (!num(d.dmgTotal, 0, 300)) return null;
+    out.dmgTotal = d.dmgTotal;
+  }
+  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  return out;
+}
+var ownsToken = (playerId, item) => !!playerId && !!item && item.createdUserId === playerId;
+
+// owlbear-extension/src/attacks.js
+function startAttacks(bridge) {
+  let pcs = [];
+  const lastFrom = /* @__PURE__ */ new Map();
+  const shareLoadouts = () => lib_default.broadcast.sendMessage(LOADOUT_CHANNEL, { pcs }, { destination: "REMOTE" }).catch(() => {
+  });
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(HELLO_CHANNEL, () => {
+      shareLoadouts();
+    });
+    lib_default.broadcast.onMessage(DECLARE_CHANNEL, async (ev) => {
+      try {
+        const d = cleanDeclaration(ev.data);
+        if (!d) return;
+        const players = await lib_default.party.getPlayers();
+        const sender = players.find((p) => p.connectionId === ev.connectionId);
+        if (!sender) return;
+        const now = Date.now();
+        if (now - (lastFrom.get(sender.id) ?? 0) < 1500) return;
+        const ids = [d.fromItemId, ...d.toItemId ? [d.toItemId] : []];
+        const items = await lib_default.scene.items.getItems(ids);
+        const from = items.find((i) => i.id === d.fromItemId), to = items.find((i) => i.id === d.toItemId);
+        if (!ownsToken(sender.id, from)) return;
+        if (!pcs.some((p) => p.itemId === d.fromItemId)) return;
+        const msg = {
+          type: "attack-declared",
+          declId: d.declId,
+          action: d.action,
+          fromItemId: d.fromItemId,
+          playerId: sender.id,
+          playerName: String(sender.name ?? "").slice(0, 100)
+        };
+        if (d.action === "other") msg.note = d.note;
+        else {
+          msg.weaponIdx = d.weaponIdx;
+          if (d.action === "attack") {
+            if (!to) return;
+            const dpi = await lib_default.scene.grid.getDpi();
+            msg.toItemId = d.toItemId;
+            msg.meters = rangeReadout(from.position, to.position, dpi).meters;
+            for (const k of ["roll", "dmgTotal", "dmgCrit"]) if (d[k] !== void 0) msg[k] = d[k];
+          }
+        }
+        lastFrom.set(sender.id, now);
+        bridge.send(msg);
+      } catch {
+      }
+    });
+  });
+  return {
+    handle(msg) {
+      if (msg?.type === "loadouts") {
+        pcs = msg.pcs;
+        shareLoadouts();
+        return true;
+      }
+      if (msg?.type === "declared-result") {
+        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text }, { destination: "REMOTE" }).catch(() => {
+        });
+        return true;
+      }
+      return false;
+    }
+  };
+}
+
 // owlbear-extension/src/client.js
 var sdkFacade = {
   getRole: () => lib_default.player.getRole(),
@@ -4636,6 +4737,7 @@ function startClient(role, onStatus = () => {
   lib_default.onReady(async () => {
     const { handle } = createHandlers(sdkFacade);
     const rules = role === "background" ? startRulesShare() : null;
+    const attacks = role === "background" ? startAttacks(bridge) : null;
     bridge.onMessage(async (msg) => {
       if (msg?.type === "set-rules-tables") {
         rules?.set(msg.payload);
@@ -4645,6 +4747,7 @@ function startClient(role, onStatus = () => {
         announceAttack(msg);
         return;
       }
+      if (attacks?.handle(msg)) return;
       const reply = await handle(msg);
       if (reply) bridge.send(reply);
     });
