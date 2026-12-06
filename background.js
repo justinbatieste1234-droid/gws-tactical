@@ -126,9 +126,9 @@ var require_events = __commonJS({
         ReflectApply(handler, this, args);
       } else {
         var len = handler.length;
-        var listeners = arrayClone(handler, len);
+        var listeners2 = arrayClone(handler, len);
         for (var i = 0; i < len; ++i)
-          ReflectApply(listeners[i], this, args);
+          ReflectApply(listeners2[i], this, args);
       }
       return true;
     };
@@ -251,7 +251,7 @@ var require_events = __commonJS({
     };
     EventEmitter2.prototype.off = EventEmitter2.prototype.removeListener;
     EventEmitter2.prototype.removeAllListeners = function removeAllListeners(type) {
-      var listeners, events, i;
+      var listeners2, events, i;
       events = this._events;
       if (events === void 0)
         return this;
@@ -280,12 +280,12 @@ var require_events = __commonJS({
         this._eventsCount = 0;
         return this;
       }
-      listeners = events[type];
-      if (typeof listeners === "function") {
-        this.removeListener(type, listeners);
-      } else if (listeners !== void 0) {
-        for (i = listeners.length - 1; i >= 0; i--) {
-          this.removeListener(type, listeners[i]);
+      listeners2 = events[type];
+      if (typeof listeners2 === "function") {
+        this.removeListener(type, listeners2);
+      } else if (listeners2 !== void 0) {
+        for (i = listeners2.length - 1; i >= 0; i--) {
+          this.removeListener(type, listeners2[i]);
         }
       }
       return this;
@@ -301,7 +301,7 @@ var require_events = __commonJS({
         return unwrap ? [evlistener.listener || evlistener] : [evlistener];
       return unwrap ? unwrapListeners(evlistener) : arrayClone(evlistener, evlistener.length);
     }
-    EventEmitter2.prototype.listeners = function listeners(type) {
+    EventEmitter2.prototype.listeners = function listeners2(type) {
       return _listeners(this, type, true);
     };
     EventEmitter2.prototype.rawListeners = function rawListeners(type) {
@@ -4088,6 +4088,7 @@ var lib_default = OBR;
 var HP_KEY = "com.codelock.gm/hp";
 var SCENE_KEY = "com.codelock.gm/scene";
 var WEAPON_META = "com.codelock.gm/weapon-type";
+var CONDITIONS_META = "com.codelock.gm/conditions";
 var MOVE_META = "com.codelock.gm/move-squares";
 function summarise(item) {
   const meta = item.metadata?.[HP_KEY];
@@ -4130,7 +4131,7 @@ function createHandlers(obr) {
             items = await selectedItems();
             if (!items.length) return { type: "error", id, error: "Select a token on the map first." };
           }
-          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType });
+          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType, conditions: msg.conditions });
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
@@ -4702,6 +4703,19 @@ function startAttacks(bridge) {
   };
 }
 
+// owlbear-extension/src/gmConditions.js
+var latest2 = {};
+var listeners = /* @__PURE__ */ new Set();
+function setGmConditions(map) {
+  latest2 = map && typeof map === "object" ? map : {};
+  for (const fn of listeners) {
+    try {
+      fn(latest2);
+    } catch {
+    }
+  }
+}
+
 // owlbear-extension/src/client.js
 var sdkFacade = {
   getRole: () => lib_default.player.getRole(),
@@ -4714,6 +4728,10 @@ var sdkFacade = {
       d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
       if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
       if (typeof extra.weaponType === "string") d.metadata[WEAPON_META] = extra.weaponType;
+      if (Array.isArray(extra.conditions)) {
+        if (extra.conditions.length) d.metadata[CONDITIONS_META] = extra.conditions;
+        else delete d.metadata[CONDITIONS_META];
+      }
     }
   }),
   // Plain discs for now: one grid cell, named, carrying HP metadata. They sit
@@ -4758,6 +4776,10 @@ function startClient(role, onStatus = () => {
         return;
       }
       if (attacks?.handle(msg)) return;
+      if (msg?.type === "gm-conditions") {
+        setGmConditions(msg.map);
+        return;
+      }
       const reply = await handle(msg);
       if (reply) bridge.send(reply);
     });
@@ -4808,8 +4830,8 @@ function startClient(role, onStatus = () => {
           lib_default.popover.open({
             id: "com.codelock.gm/edit-panel",
             url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(item.id)}`,
-            width: 300,
-            height: 540,
+            width: 320,
+            height: 640,
             anchorElementId: item.id
           });
         }

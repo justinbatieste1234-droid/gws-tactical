@@ -132,15 +132,12 @@ var tipText = (id) => {
 var bridge = window.codeLockBridge;
 var itemId = new URLSearchParams(location.search).get("item");
 var $ = (id) => document.getElementById(id);
-var CONDS = [
-  ["prone", "Prone"],
-  ["grappled", "Grappled"],
-  ["bleeding", "Bleeding"],
-  ["on_fire", "On Fire"],
-  ["blinded", "Blinded"],
-  ["suppressed", "Suppressed"],
-  ["unconscious", "Unconscious"]
+var GROUPS = [
+  ["Body", ["prone", "grappled", "unconscious", "bleeding", "bleeding_out", "on_fire", "blinded", "deafened", "suppressed", "intoxicated", "poisoned"]],
+  ["Cyber / Net", ["jacked_in", "hacked", "puppeted", "lured", "slowed", "impaired_movement", "sonic_shocked", "short_circuited", "cyberware_malfunction", "shard_ejected", "emp_stunned"]],
+  ["Other", ["off_kilter"]]
 ];
+var labelOf = (id) => id.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 if (!bridge || !itemId) {
   $("name").textContent = "No tracker here";
   $("msg").textContent = "This panel only works inside the GWS tracker.";
@@ -153,12 +150,20 @@ if (!bridge || !itemId) {
     $("hpbtns").appendChild(b);
   }
   const condBtns = {};
-  for (const [id, label] of CONDS) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.onclick = () => send({ op: "condition", condition: id });
-    $("conds").appendChild(b);
-    condBtns[id] = b;
+  for (const [group, ids] of GROUPS) {
+    const h = document.createElement("div");
+    h.className = "label";
+    h.textContent = group;
+    const row = document.createElement("div");
+    row.className = "grid";
+    for (const id of ids) {
+      const b = document.createElement("button");
+      b.textContent = labelOf(id);
+      b.onclick = () => send({ op: "condition", condition: id });
+      row.appendChild(b);
+      condBtns[id] = b;
+    }
+    $("conds").append(h, row);
   }
   $("acted").title = tipText("turn.economy");
   $("acted").onclick = () => send({ op: "acted" });
