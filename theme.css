@@ -71,3 +71,4 @@ button.wide{width:100%}
 #rules{margin-top:12px}
 .warn{color:var(--amber)}
 #send[disabled]{opacity:.45}
+.dice{font-family:var(--mono);color:var(--cyan)}

@@ -4167,28 +4167,51 @@ var HELLO_CHANNEL = "codelock.atk/hello";
 var LOADOUT_CHANNEL = "codelock.atk/loadouts";
 var DECLARE_CHANNEL = "codelock.atk/declare";
 var RESULT_CHANNEL = "codelock.atk/result";
-function rollD10Check(rng2 = Math.random) {
+function rollD10Detailed(rng2 = Math.random) {
   const d = () => Math.floor(rng2() * 10) + 1;
   const first = d();
+  const dice = [first];
   if (first === 10) {
-    let t = first, n = d();
-    t += n;
+    let n = d();
+    dice.push(n);
     while (n === 10) {
       n = d();
-      t += n;
+      dice.push(n);
     }
-    return t;
+    return { total: dice.reduce((a, b) => a + b, 0), dice, kind: "explode" };
   }
   if (first === 1) {
-    let t = first, n = d();
-    t -= n;
+    let n = d();
+    dice.push(n);
     while (n === 1) {
       n = d();
-      t -= n;
+      dice.push(n);
     }
-    return t;
+    return { total: first - dice.slice(1).reduce((a, b) => a + b, 0), dice, kind: "fumble" };
   }
-  return first;
+  return { total: first, dice, kind: null };
+}
+function parseRollInput(text) {
+  const t = String(text ?? "").trim();
+  if (/^-?\d{1,3}$/.test(t)) return { total: Number(t), dice: null, kind: null };
+  const parts = t.split(/[\s,+]+/).filter(Boolean);
+  if (parts.length < 2 || parts.length > 12 || !parts.every((x) => /^\d{1,2}$/.test(x))) return null;
+  const dice = parts.map(Number);
+  if (dice.some((n) => n < 1 || n > 10)) return null;
+  if (dice[0] === 10) return { total: dice.reduce((a, b) => a + b, 0), dice, kind: "explode" };
+  if (dice[0] === 1) return { total: 1 - dice.slice(1).reduce((a, b) => a + b, 0), dice, kind: "fumble" };
+  return { total: dice.reduce((a, b) => a + b, 0), dice, kind: null };
+}
+function parseDamageInput(text, notation) {
+  const t = String(text ?? "").trim();
+  if (/^\d{1,3}$/.test(t)) return { total: Number(t), dice: null, crit: null };
+  const parts = t.split(/[\s,+]+/).filter(Boolean);
+  if (parts.length < 2 || parts.length > 20 || !parts.every((x) => /^\d{1,3}$/.test(x))) return null;
+  const dice = parts.map(Number);
+  const m = /^\s*\d+\s*d\s*(\d+)\s*([+-]\s*\d+)?\s*$/i.exec(String(notation ?? ""));
+  const bonus = m?.[2] ? Number(m[2].replace(/\s+/g, "")) : 0;
+  const sides = m ? Number(m[1]) : null;
+  return { total: dice.reduce((a, b) => a + b, 0) + bonus, dice, crit: sides === 6 ? dice.filter((x) => x === 6).length >= 2 : false };
 }
 function rollNotation(text, rng2 = Math.random) {
   const m = /^\s*(\d{1,2})\s*d\s*(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$/i.exec(String(text ?? ""));
@@ -4232,6 +4255,9 @@ function cleanDeclaration(d) {
     out.dmgTotal = d.dmgTotal;
   }
   if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  const diceOk = (v, hi, max) => Array.isArray(v) && v.length >= 1 && v.length <= max && v.every((n) => Number.isInteger(n) && n >= 1 && n <= hi);
+  if (d.rollDice !== void 0 && diceOk(d.rollDice, 10, 12)) out.rollDice = d.rollDice;
+  if (d.dmgDice !== void 0 && diceOk(d.dmgDice, 100, 20)) out.dmgDice = d.dmgDice;
   if (action === "aimed") {
     if (!Object.keys(AIMED_AREAS).includes(d.area)) return null;
     out.area = d.area;
@@ -5250,7 +5276,7 @@ function startAttacks(bridge) {
         };
         if (d.action === "other") msg.note = d.note;
         else {
-          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
+          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
             const dpi = await lib_default.scene.grid.getDpi();
@@ -5567,7 +5593,8 @@ function startPlayerPanel(root) {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
     const a = ACTIONS[action];
     const mods = rollModifiers({ wound: pc?.wound ?? null, grappling: !!pc?.grappling, aimed: action === "aimed" });
-    const rollN = roll === "" ? null : Number(roll);
+    const rp = parseRollInput(roll);
+    const rollN = rp ? rp.total : null;
     const total = w && Number.isFinite(rollN) && Number.isFinite(w.cn) ? w.cn + rollN + mods.total : null;
     let dv = null;
     if (w && meters != null && !w.melee) dv = action === "autofire" ? autofireDv(w.typeId, meters) : ["attack", "aimed"].includes(action) ? dvFromPayload(payload, w.typeId, meters)?.dv ?? null : null;
@@ -5581,6 +5608,20 @@ function startPlayerPanel(root) {
     const allowed = a ? actionAllowed(action, ctxFor(pc, w)) : { ok: true };
     const showDmg = !!DMG_FOR(action) && !!w && (action === "autofire" ? hit !== false : w.melee || hit !== false);
     return { pc, w, a, preview, showDmg, allowed, dmgNotation: action === "autofire" ? "2d6" : w?.dmg };
+  };
+  const rollDetail = () => {
+    const rp = parseRollInput(roll);
+    if (roll.trim() !== "" && !rp) return "Type the total, or each die with spaces (10 7).";
+    if (!rp?.dice) return "";
+    const sign = rp.kind === "fumble" ? " \u2212 " : " + ";
+    const eq = rp.kind === "fumble" ? `${rp.dice[0]} \u2212 ${rp.dice.slice(1).join(" \u2212 ")}` : rp.dice.join(" + ");
+    return `${eq} = ${rp.total}${rp.kind === "explode" ? " \xB7 exploded" : rp.kind === "fumble" ? " \xB7 fumble" : ""}`;
+  };
+  const dmgDetail = () => {
+    const dp = parseDamageInput(dmg, calc().dmgNotation);
+    if (dmg.trim() !== "" && !dp) return "Type the total, or each die with spaces (4 6 6).";
+    if (!dp?.dice) return "";
+    return `${dp.dice.join(" + ")} = ${dp.total}${dp.crit ? " \xB7 CRITICAL (two or more 6s)" : ""}`;
   };
   let shownDmg = false;
   const render = () => {
@@ -5608,12 +5649,12 @@ function startPlayerPanel(root) {
       ${action === "run" ? `<label class="crit"><input type="checkbox" id="moved" ${moved ? "checked" : ""}> I already took a Move Action this Turn</label>` : ""}
       ${action === "getUp" ? `<label class="crit"><input type="checkbox" id="prone" ${prone ? "checked" : ""}> I am Prone</label>` : ""}
       ${needT ? `<div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>` : ""}
-      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="number" inputmode="numeric" placeholder="${esc(ROLLS[action])}" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}">
-          <button type="button" id="rollbtn">Roll d10</button></div>` : ""}
+      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}">
+          <button type="button" id="rollbtn">Roll d10</button></div><div class="sub dice" id="rolldetail">${esc(rollDetail())}</div>` : ""}
       ${preview ? `<div class="sub" id="preview">${esc(preview)}</div>` : '<div class="sub" id="preview"></div>'}
-      ${showDmg ? `<div class="prow"><input id="dmg" type="number" inputmode="numeric" placeholder="${action === "autofire" ? "base 2d6 (the tracker multiplies)" : "damage"}" value="${esc(dmg)}" aria-label="Damage total">
-          <button type="button" id="dmgbtn">Roll ${esc(dmgNotation ?? "")}</button></div>
-          <label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}
+      ${showDmg ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage">
+          <button type="button" id="dmgbtn">Roll ${esc(dmgNotation ?? "")}</button></div><div class="sub dice" id="dmgdetail">${esc(dmgDetail())}</div>
+          ${parseDamageInput(dmg, dmgNotation)?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
       ${["other", "hold", "shell", "grenade", "throwObject"].includes(action) ? `<input id="note" type="text" maxlength="150" placeholder="${action === "other" ? "What are you doing?" : "Anything the GM should know (optional)"}" value="${esc(note)}">` : ""}
       <button type="button" id="send" class="action wide" ${allowed.ok ? "" : "disabled"}>Send to GM</button>
       ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
@@ -5668,19 +5709,28 @@ function startPlayerPanel(root) {
         render();
         const r = root.querySelector("#roll");
         r?.focus();
-      } else $("preview").textContent = c.preview;
+      } else {
+        $("preview").textContent = c.preview;
+        $("rolldetail").textContent = rollDetail();
+      }
     };
     if ($("rollbtn")) $("rollbtn").onclick = () => {
-      roll = String(rollD10Check());
+      const r = rollD10Detailed();
+      roll = r.dice.join(" ");
       render();
     };
     if ($("dmg")) $("dmg").oninput = (e) => {
+      const had = !!parseDamageInput(dmg, dmgNotation)?.dice;
       dmg = e.target.value;
+      if (had !== !!parseDamageInput(dmg, dmgNotation)?.dice) {
+        render();
+        root.querySelector("#dmg")?.focus();
+      } else $("dmgdetail").textContent = dmgDetail();
     };
     if ($("dmgbtn")) $("dmgbtn").onclick = () => {
       const r = rollNotation(dmgNotation);
       if (r) {
-        dmg = String(r.total);
+        dmg = r.dice.join(" ");
         crit = r.hasCrit;
         render();
       } else status = `Type the damage: ${dmgNotation} is not a dice roll.`;
@@ -5716,15 +5766,23 @@ function startPlayerPanel(root) {
         msg.toItemId = target.id;
       }
       if (ROLLS[action]) {
-        if (roll === "" || !Number.isFinite(Number(roll))) {
+        const rp = parseRollInput(roll);
+        if (!rp) {
           status = "Roll or type your d10 first.";
           return render();
         }
-        msg.roll = Number(roll);
+        msg.roll = rp.total;
+        if (rp.dice) msg.rollDice = rp.dice;
       }
-      if (DMG_FOR(action) && dmg !== "" && Number.isFinite(Number(dmg))) {
-        msg.dmgTotal = Number(dmg);
-        msg.dmgCrit = crit;
+      if (DMG_FOR(action) && dmg.trim() !== "") {
+        const dp = parseDamageInput(dmg, calc().dmgNotation);
+        if (!dp) {
+          status = "Check the damage: type the total, or each die with spaces.";
+          return render();
+        }
+        msg.dmgTotal = dp.total;
+        msg.dmgCrit = dp.dice ? dp.crit : crit;
+        if (dp.dice) msg.dmgDice = dp.dice;
       }
       if (action === "aimed") msg.area = area;
       if (action === "hold") msg.inner = inner;
