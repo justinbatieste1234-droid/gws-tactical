@@ -1,0 +1,15 @@
+{
+  "name": "GWS Tactical",
+  "version": "0.0.1",
+  "manifest_version": 1,
+  "description": "Tactical map tools and rules lookup for the GWS table.",
+  "icon": "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
+  "background_url": "https://justinbatieste1234-droid.github.io/gws-tactical/background.html",
+  "action": {
+    "title": "GWS Tactical",
+    "icon": "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
+    "popover": "https://justinbatieste1234-droid.github.io/gws-tactical/popover.html",
+    "width": 320,
+    "height": 340
+  }
+}
