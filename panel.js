@@ -129,6 +129,23 @@ var tipText = (id) => {
   const t = id && tip(id);
   return t ? `${t.title}: ${t.text} (${t.source})` : "";
 };
+function tipButton(host, getText) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "tipbtn";
+  b.textContent = "?";
+  b.setAttribute("aria-label", "Explain this rule");
+  const box = document.createElement("div");
+  box.className = "tipbox";
+  box.hidden = true;
+  b.onclick = () => {
+    const t = getText();
+    box.textContent = t || "No rule note for this.";
+    box.hidden = !box.hidden;
+  };
+  host.append(b);
+  host.after(box);
+}
 var bridge = window.codeLockBridge;
 var itemId = new URLSearchParams(location.search).get("item");
 var $ = (id) => document.getElementById(id);
@@ -166,6 +183,8 @@ if (!bridge || !itemId) {
     $("conds").append(h, row);
   }
   $("acted").title = tipText("turn.economy");
+  let tipWound = null;
+  tipButton($("sub"), () => tipText(tipWound) || tipText("wound.lightly").replace(/^[^:]*: /, "Wound states: "));
   $("acted").onclick = () => send({ op: "acted" });
   bridge.onMessage((msg) => {
     if (msg?.type !== "combatant-state" || msg.itemId !== itemId) return;
@@ -185,8 +204,9 @@ if (!bridge || !itemId) {
     const ws = woundState(msg.hp, msg.hpMax);
     const wid = woundTipId(ws);
     $("hp").title = tipText(wid) || tipText("wound.lightly").replace(/^[^:]*: /, "Wound states: ");
+    tipWound = wid;
     $("sub").title = tipText(wid);
-    $("sub").textContent = (wid ? `${ws} wounded \xB7 ` : "") + (msg.conditions.length ? `${msg.conditions.length} condition${msg.conditions.length > 1 ? "s" : ""}` : "no conditions");
+    $("subtext").textContent = (wid ? `${ws} wounded \xB7 ` : "") + (msg.conditions.length ? `${msg.conditions.length} condition${msg.conditions.length > 1 ? "s" : ""}` : "no conditions");
     $("dot").classList.add("on");
     for (const [id, b] of Object.entries(condBtns)) b.classList.toggle("on", msg.conditions.includes(id));
     const list = (el, rows) => {

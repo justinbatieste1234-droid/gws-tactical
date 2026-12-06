@@ -8,12 +8,17 @@
   <div id="player" hidden></div>
   <div id="rules" hidden style="overflow-x:auto"></div>
   <div id="gm">
+  <div class="label">Selected tokens (same as the right-click menu)</div>
+  <div class="grid" id="sel">
+    <button id="genenemy" type="button">Generate enemy</button><button id="genally" type="button">Generate ally</button>
+    <button id="editsel" type="button">Edit combatant</button><button id="recsel" type="button">Mark recurring</button>
+  </div>
   <div class="label">Map overlay (GM only)</div>
   <select id="mode" aria-label="Map overlay mode"><option value="off">Off</option><option value="range">Range (select 2 tokens)</option>
   <option value="move">Move reach</option><option value="suppress">Suppressive fire 25 m</option>
   <option value="blast">Blast 10x10 m</option></select>
   <div class="label">MOVE (if tracker has not set it)</div>
-  <input id="move" type="number" min="1" max="20" aria-label="Move stat">
+  <input id="move" type="number" inputmode="numeric" min="1" max="20" aria-label="Move stat">
   <div class="label">Token library</div>
   <button id="addtokens" type="button">Add tokens to library…</button>
   </div>

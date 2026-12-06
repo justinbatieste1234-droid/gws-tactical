@@ -4387,7 +4387,7 @@ function startRulesShare() {
 // owlbear-extension/src/toolbar.js
 var TOOL = "com.codelock.gm/tool";
 var MODES = [
-  ["range", "Range readout (shift-click two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
+  ["range", "Range readout (tap two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
   ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
   ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
   ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"]
@@ -4400,6 +4400,13 @@ var setMode = (mode2) => {
 var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
+};
+var rangeClick = async (_ctx, ev) => {
+  if (!ev.target) return;
+  const sel = await lib_default.player.getSelection() ?? [];
+  if (sel.length === 1 && sel[0] !== ev.target.id) await lib_default.player.select([sel[0], ev.target.id], true);
+  else if (ev.shiftKey) await lib_default.player.select([ev.target.id], false);
+  else await lib_default.player.select([ev.target.id], true);
 };
 var TOOLBAR_STATUS_KEY = "codelock.toolbar.status";
 function startToolbar(bridge) {
@@ -4420,7 +4427,7 @@ function startToolbar(bridge) {
           // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
           onToolClick: id === "blast" ? (_ctx, ev) => {
             setBlastCentre(ev.pointerPosition);
-          } : selectOnClick,
+          } : id === "range" ? rangeClick : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -4924,10 +4931,10 @@ function startPlayerPanel(root) {
       ${action !== "other" ? `<select id="weapon">${pc.weapons.map((x, i) => `<option value="${i}" ${i === wIdx ? "selected" : ""}>${esc(x.name)} \xB7 ${esc(x.dmg)}${x.ammo ? " \xB7 " + esc(x.ammo) : ""}</option>`).join("")}</select>` : ""}
       ${action === "attack" ? `
         <div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>
-        <div class="grid"><input id="roll" type="number" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
+        <div class="grid"><input id="roll" type="number" inputmode="numeric" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
           <button type="button" id="rollbtn">Roll d10</button></div>
         <div class="sub" id="preview">${esc(preview)}</div>
-        ${showDmg ? `<div class="grid"><input id="dmg" type="number" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
+        ${showDmg ? `<div class="grid"><input id="dmg" type="number" inputmode="numeric" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
           <button type="button" id="dmgbtn">Roll ${esc(w.dmg)}</button></div>
           <label><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}` : ""}
       ${action === "other" ? `<input id="note" type="text" maxlength="200" placeholder="What are you doing?" value="${esc(note)}">` : ""}
@@ -5121,3 +5128,37 @@ document.getElementById("addtokens").onclick = async () => {
   if (images.length) bridge.send({ type: "library-add", images: images.slice(0, 100) });
   el.textContent = `Sent ${images.length} image(s) to the tracker.`;
 };
+async function selectedTokens() {
+  const ids = await lib_default.player.getSelection() ?? [];
+  if (!ids.length) {
+    el.textContent = "Select a token first.";
+    return [];
+  }
+  return (await lib_default.scene.items.getItems(ids)).map((i) => ({ id: i.id, name: i.name ?? "" }));
+}
+var gmBridge = () => {
+  const b = window.codeLockBridge;
+  if (!b) el.textContent = "No tracker here.";
+  return b;
+};
+var onSel = (id, fn) => {
+  document.getElementById(id).onclick = async () => {
+    const b = gmBridge();
+    if (!b) return;
+    const items = await selectedTokens();
+    if (items.length) fn(b, items);
+  };
+};
+onSel("genenemy", (b, items) => {
+  b.send({ type: "generate-request", ally: false, items });
+  el.textContent = `Generating ${items.length} enemy token(s)\u2026`;
+});
+onSel("genally", (b, items) => {
+  b.send({ type: "generate-request", ally: true, items });
+  el.textContent = `Generating ${items.length} ally token(s)\u2026`;
+});
+onSel("recsel", (b, items) => {
+  b.send({ type: "mark-recurring", items });
+  el.textContent = "Marked as recurring (named tokens only).";
+});
+onSel("editsel", (_b, items) => lib_default.popover.open({ id: "com.codelock.gm/edit-panel", url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(items[0].id)}`, width: 320, height: 640 }));

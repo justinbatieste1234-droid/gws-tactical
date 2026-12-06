@@ -4438,7 +4438,7 @@ function startRulesShare() {
 // owlbear-extension/src/toolbar.js
 var TOOL = "com.codelock.gm/tool";
 var MODES = [
-  ["range", "Range readout (shift-click two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
+  ["range", "Range readout (tap two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
   ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
   ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
   ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"]
@@ -4451,6 +4451,13 @@ var setMode = (mode) => {
 var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
+};
+var rangeClick = async (_ctx, ev) => {
+  if (!ev.target) return;
+  const sel = await lib_default.player.getSelection() ?? [];
+  if (sel.length === 1 && sel[0] !== ev.target.id) await lib_default.player.select([sel[0], ev.target.id], true);
+  else if (ev.shiftKey) await lib_default.player.select([ev.target.id], false);
+  else await lib_default.player.select([ev.target.id], true);
 };
 var TOOLBAR_STATUS_KEY = "codelock.toolbar.status";
 function startToolbar(bridge) {
@@ -4471,7 +4478,7 @@ function startToolbar(bridge) {
           // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
           onToolClick: id === "blast" ? (_ctx, ev) => {
             setBlastCentre(ev.pointerPosition);
-          } : selectOnClick,
+          } : id === "range" ? rangeClick : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
