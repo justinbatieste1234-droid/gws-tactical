@@ -4984,7 +4984,7 @@ function startConditionFx() {
         let n = 0;
         for (const [id, conds] of want) {
           const b = bounds[n++];
-          if (!b || !Number.isFinite(b.center?.x)) {
+          if (!b || !Number.isFinite(b.min?.x)) {
             const old = tokens.get(id);
             if (old) {
               await drop(idsOf(old));
@@ -4999,8 +4999,8 @@ function startConditionFx() {
             tk = { cx: 0, cy: 0, u, conds: [], effects: [], stingers: [] };
             tokens.set(id, tk);
           }
-          tk.cx = b.center.x;
-          tk.cy = b.center.y;
+          tk.cx = b.min.x + b.width / 2;
+          tk.cy = b.min.y + b.height / 2;
           tk.u = u;
           for (const cid of conds) {
             if (tk.conds.includes(cid)) continue;
@@ -5127,11 +5127,11 @@ var FRAME_MS = 40;
 var MAX_ACTIVE = 6;
 var active = 0;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-var centre = (b) => ({ x: b.center.x, y: b.center.y });
+var centre = (b) => ({ x: b.min.x + b.width / 2, y: b.min.y + b.height / 2 });
 async function boundsOf(id) {
   try {
     const b = await lib_default.scene.items.getItemBounds([id]);
-    return b && Number.isFinite(b.center?.x) ? b : null;
+    return b && Number.isFinite(b.min?.x) ? b : null;
   } catch {
     return null;
   }

@@ -4789,11 +4789,11 @@ var FRAME_MS = 40;
 var MAX_ACTIVE = 6;
 var active = 0;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-var centre = (b) => ({ x: b.center.x, y: b.center.y });
+var centre = (b) => ({ x: b.min.x + b.width / 2, y: b.min.y + b.height / 2 });
 async function boundsOf(id) {
   try {
     const b = await lib_default.scene.items.getItemBounds([id]);
-    return b && Number.isFinite(b.center?.x) ? b : null;
+    return b && Number.isFinite(b.min?.x) ? b : null;
   } catch {
     return null;
   }
