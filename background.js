@@ -3916,6 +3916,64 @@ var ShapeBuilder = class extends GenericItemBuilder {
   }
 };
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/PathBuilder.js
+var PathBuilder = class extends GenericItemBuilder {
+  constructor(player) {
+    super(player);
+    this._commands = [];
+    this._fillRule = "nonzero";
+    this._style = {
+      fillColor: "black",
+      fillOpacity: 1,
+      strokeColor: "white",
+      strokeOpacity: 1,
+      strokeWidth: 5,
+      strokeDash: []
+    };
+    this._item.name = "Path";
+    this._item.layer = "DRAWING";
+  }
+  commands(commands) {
+    this._commands = commands;
+    return this.self();
+  }
+  fillRule(fillRule) {
+    this._fillRule = fillRule;
+    return this.self();
+  }
+  style(style) {
+    this._style = style;
+    return this.self();
+  }
+  fillColor(fillColor) {
+    this._style.fillColor = fillColor;
+    return this.self();
+  }
+  fillOpacity(fillOpacity) {
+    this._style.fillOpacity = fillOpacity;
+    return this.self();
+  }
+  strokeColor(strokeColor) {
+    this._style.strokeColor = strokeColor;
+    return this.self();
+  }
+  strokeOpacity(strokeOpacity) {
+    this._style.strokeOpacity = strokeOpacity;
+    return this.self();
+  }
+  strokeWidth(strokeWidth) {
+    this._style.strokeWidth = strokeWidth;
+    return this.self();
+  }
+  strokeDash(strokeDash) {
+    this._style.strokeDash = strokeDash;
+    return this.self();
+  }
+  build() {
+    return Object.assign(Object.assign({}, this._item), { type: "PATH", commands: this._commands, fillRule: this._fillRule, style: this._style });
+  }
+};
+
 // node_modules/js-base64/base64.mjs
 var _TD = typeof TextDecoder === "function" ? new TextDecoder("utf-8", { ignoreBOM: true }) : void 0;
 var _TE = typeof TextEncoder === "function" ? new TextEncoder() : void 0;
@@ -4082,6 +4140,9 @@ function buildLine() {
 function buildShape() {
   return new ShapeBuilder(playerApi);
 }
+function buildPath() {
+  return new PathBuilder(playerApi);
+}
 var lib_default = OBR;
 
 // owlbear-extension/src/handlers.js
@@ -4218,6 +4279,19 @@ function planTokens(rows, centre2, dpi) {
 }
 function barColor(ratio) {
   return ratio > 0.5 ? THEME.green : ratio > 0.25 ? THEME.amber : THEME.danger;
+}
+function auraColor(ratio) {
+  return ratio <= 0 ? "#6b6b7b" : barColor(ratio);
+}
+function planAuras(tracked) {
+  const out = [];
+  for (const t of tracked) {
+    if (!Number.isInteger(t.hp) || !Number.isInteger(t.hpMax) || t.hpMax <= 0 || !t.bounds) continue;
+    const w = t.bounds.width, h = t.bounds.height ?? t.bounds.width;
+    const ratio = Math.max(0, Math.min(1, t.hp / t.hpMax));
+    out.push({ id: t.id, cx: t.bounds.min.x + w / 2, cy: t.bounds.min.y + h / 2, r: Math.max(w, h) / 2 + 3, color: auraColor(ratio), ratio });
+  }
+  return out;
 }
 function planHpBars(tracked, fixedHeight) {
   const out = [];
@@ -4448,13 +4522,16 @@ var setMode = (mode) => {
   localStorage.setItem(MODE_KEY, mode);
   window.dispatchEvent(new Event("storage"));
 };
+var lastPicked = [];
 var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
+  lastPicked = [ev.target.id];
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
 };
 var rangeClick = async (_ctx, ev) => {
   if (!ev.target) return;
   const sel = await lib_default.player.getSelection() ?? [];
+  lastPicked = [ev.target.id];
   if (sel.length === 1 && sel[0] !== ev.target.id) await lib_default.player.select([sel[0], ev.target.id], true);
   else if (ev.shiftKey) await lib_default.player.select([ev.target.id], false);
   else await lib_default.player.select([ev.target.id], true);
@@ -4495,10 +4572,15 @@ function startToolbar(bridge) {
           id: `com.codelock.gm/${id}`,
           icons: [{ icon, label: label2, filter: { ...GM, activeTools: [TOOL] } }],
           onClick: async () => {
-            const ids = await lib_default.player.getSelection() ?? [];
-            if (!ids.length) return;
+            let ids = await lib_default.player.getSelection() ?? [];
+            if (!ids.length) ids = lastPicked;
+            if (!ids.length) {
+              lib_default.notification.show("GWS: select a token first, then press this.", "WARNING");
+              return;
+            }
             const items = await lib_default.scene.items.getItems(ids);
-            bridge.send({ type: "generate-request", ally, items: items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
+            bridge.send({ type: "generate-request", ally, items: items.slice(0, 50).map((i) => ({ id: i.id, name: i.name ?? "" })) });
+            lib_default.notification.show(`GWS: sent ${items.length} token(s) to the tracker to generate ${ally ? "allies" : "enemies"}. Check the tracker.`, "SUCCESS");
           }
         });
       }
@@ -4507,6 +4589,535 @@ function startToolbar(bridge) {
       console.error("[GWS] toolbar failed", err);
       localStorage.setItem(TOOLBAR_STATUS_KEY, `Side toolbar failed: ${String(err?.message ?? err).slice(0, 120)}`);
     }
+  });
+}
+
+// owlbear-extension/src/gmConditions.js
+var latest2 = {};
+var listeners = /* @__PURE__ */ new Set();
+function setGmConditions(map) {
+  latest2 = map && typeof map === "object" ? map : {};
+  for (const fn of listeners) {
+    try {
+      fn(latest2);
+    } catch {
+    }
+  }
+}
+function onGmConditions(fn) {
+  listeners.add(fn);
+  fn(latest2);
+  return () => listeners.delete(fn);
+}
+
+// owlbear-extension/src/condfx/art.js
+var { green, cyan, amber, danger, magenta } = THEME;
+var PURPLE = "#b86bff";
+var GREY = "#9a9ab0";
+var WHITE = "#f4f4ff";
+var TOXIC = "#9dff3b";
+var ORANGE = "#ff6a00";
+var YELLOW = "#ffe14d";
+var TAU = Math.PI * 2;
+var dot = (x, y, r, c, a = 1) => ({ k: "dot", x, y, r, c, a });
+var ring2 = (x, y, r, c, a = 1, w = 0.08) => ({ k: "ring", x, y, r, c, a, w });
+var seg = (x1, y1, x2, y2, c, a = 1, w = 0.07) => ({ k: "seg", x1, y1, x2, y2, c, a, w });
+var frac = (v) => v - Math.floor(v);
+var wave = (t, hz = 1, ph = 0) => 0.5 + 0.5 * Math.sin(TAU * (t * hz + ph));
+var hash = (n) => frac(Math.sin(n * 127.1 + 311.7) * 43758.5453);
+var clamp01 = (v) => Math.max(0, Math.min(1, v));
+var loop = (t, hz, ph = 0) => frac(t * hz + ph);
+var EFFECTS = {
+  // ── body ────────────────────────────────────────────────────────────────
+  prone: {
+    slots: 3,
+    color: amber,
+    frame: (t) => [-1, 0, 1].map((i) => seg(-0.9 + i * 0.12, 1.15 + i * 0.16, 0.9 - i * 0.12, 1.15 + i * 0.16, amber, 0.35 + 0.4 * wave(t, 0.6, i / 3), 0.09))
+  },
+  grappled: {
+    slots: 4,
+    color: magenta,
+    frame: (t) => {
+      const squeeze = 0.06 * Math.sin(t * 5);
+      return [0, 1, 2, 3].map((i) => {
+        const a = i / 4 * TAU + 0.5, r = 1.02 - squeeze;
+        const p = [Math.cos(a) * r, Math.sin(a) * r], q = [Math.cos(a + 0.9) * r, Math.sin(a + 0.9) * r];
+        return seg(p[0], p[1], q[0], q[1], magenta, 0.9, 0.16);
+      });
+    }
+  },
+  unconscious: {
+    slots: 4,
+    color: cyan,
+    frame: (t) => [
+      ring2(0, 0, 1 + 0.08 * Math.sin(t * 1.6), GREY, 0.4 + 0.3 * wave(t, 0.4), 0.07),
+      ...[0, 1, 2].map((i) => {
+        const k = loop(t, 0.35, i / 3);
+        return dot(0.5 + k * 0.5, -0.5 - k * 1.1, 0.14 + 0.08 * k, cyan, Math.sin(k * Math.PI));
+      })
+    ]
+  },
+  bleeding: {
+    slots: 3,
+    color: danger,
+    frame: (t) => [0, 1, 2].map((i) => {
+      const k = loop(t, 0.9, i / 3);
+      return dot(-0.5 + i * 0.5, 0.7 + k * 1.1, 0.17 * (1 - k * 0.5), danger, 1 - k * k * k);
+    })
+  },
+  bleeding_out: {
+    slots: 5,
+    color: danger,
+    frame: (t) => {
+      const beat = Math.pow(wave(t, 1.3), 6);
+      return [
+        dot(0, 0.95, 0.55 + 0.1 * beat, danger, 0.28 + 0.2 * beat),
+        ring2(0, 0, 1 + 0.25 * beat, danger, 0.35 + 0.55 * beat, 0.09),
+        ...[0, 1, 2].map((i) => {
+          const k = loop(t, 1.3, i / 3);
+          return dot(-0.5 + i * 0.5, 0.5 + k * 0.9, 0.13, danger, 1 - k);
+        })
+      ];
+    }
+  },
+  on_fire: {
+    slots: 9,
+    color: ORANGE,
+    frame: (t) => {
+      const out = [dot(0, -0.35, 1.25 + 0.12 * Math.sin(t * 11), ORANGE, 0.16 + 0.08 * Math.sin(t * 7) ** 2)];
+      for (let i = 0; i < 7; i++) {
+        const k = loop(t, 1.5 + hash(i) * 0.9, hash(i + 9)), x = (hash(i + 3) - 0.5) * 1.5 * (1 - k * 0.6) + 0.2 * Math.sin(t * 8 + i * 2);
+        const col = k < 0.3 ? YELLOW : k < 0.65 ? ORANGE : danger;
+        out.push(dot(x, 0.45 - k * 2, (0.42 - 0.34 * k) * (0.8 + 0.4 * hash(i + 1)), col, 0.95 * (1 - k * k)));
+      }
+      out.push(ring2(0, 0, 1.02, ORANGE, 0.4 + 0.3 * Math.sin(t * 17) ** 2, 0.1));
+      return out;
+    }
+  },
+  blinded: {
+    slots: 5,
+    color: WHITE,
+    frame: (t) => {
+      const out = [dot(0, 0, 0.95, WHITE, 0.18 + 0.12 * wave(t, 3))];
+      for (let i = 0; i < 4; i++) {
+        const n = Math.floor(t * 8) + i * 7, y = (hash(n) - 0.5) * 1.8;
+        out.push(seg(-1.1, y, 1.1, y, hash(n + 1) > 0.5 ? WHITE : cyan, hash(n + 2) > 0.35 ? 0.85 : 0, 0.1));
+      }
+      return out;
+    }
+  },
+  deafened: {
+    slots: 5,
+    color: GREY,
+    frame: (t) => {
+      const out = [];
+      for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
+        const k = loop(t, 0.8, i / 2 + (s > 0 ? 0 : 0.25));
+        out.push(ring2(s * (1.15 + k * 0.5), 0, 0.3 + k * 0.3, GREY, (1 - k) * 0.7, 0.06));
+      }
+      out.push(seg(-0.8, 0.8, 0.8, -0.8, danger, 0.85, 0.09));
+      return out;
+    }
+  },
+  suppressed: {
+    slots: 5,
+    color: amber,
+    frame: (t) => {
+      const k = loop(t, 1.1);
+      return [
+        ring2(0, 0, 1.25 - 0.3 * k, amber, 0.2 + 0.7 * (1 - k), 0.07),
+        ...[-0.55, 0, 0.55].flatMap((x, i) => {
+          const d = loop(t, 1.4, i / 3);
+          return [seg(x - 0.22, -1.55 + d * 0.8, x, -1.25 + d * 0.8, amber, 1 - d, 0.09), seg(x + 0.22, -1.55 + d * 0.8, x, -1.25 + d * 0.8, amber, 1 - d, 0.09)];
+        }).slice(0, 4)
+      ];
+    }
+  },
+  intoxicated: {
+    slots: 3,
+    color: green,
+    frame: (t) => [
+      ring2(0.22 * Math.sin(t * 3), 0.1 * Math.cos(t * 2.3), 1, green, 0.55, 0.07),
+      ring2(-0.22 * Math.sin(t * 3), -0.1 * Math.cos(t * 2.3), 1, magenta, 0.5, 0.07),
+      dot(0.5 * Math.sin(t * 1.4), -1.25 + 0.1 * Math.sin(t * 4), 0.12, YELLOW, 0.8)
+    ]
+  },
+  poisoned: {
+    slots: 5,
+    color: TOXIC,
+    frame: (t) => [
+      ring2(0, 0, 1, TOXIC, 0.3 + 0.35 * wave(t, 0.9), 0.1),
+      ...[0, 1, 2, 3].map((i) => {
+        const k = loop(t, 0.6 + hash(i) * 0.4, hash(i + 4));
+        return dot((hash(i + 2) - 0.5) * 1.4 + 0.15 * Math.sin(t * 3 + i), 0.8 - k * 1.8, 0.1 + 0.1 * hash(i), TOXIC, Math.sin(k * Math.PI) * 0.9);
+      })
+    ]
+  },
+  off_kilter: {
+    slots: 3,
+    color: YELLOW,
+    frame: (t) => [0, 1, 2].map((i) => {
+      const a = t * 3 + i / 3 * TAU;
+      return dot(Math.cos(a) * 0.7, -1.15 + Math.sin(a) * 0.18, 0.11, YELLOW, 0.95);
+    })
+  },
+  // ── net and cyber ───────────────────────────────────────────────────────
+  hacked: {
+    gmOnly: true,
+    slots: 5,
+    color: magenta,
+    frame: (t) => {
+      const n = Math.floor(t * 7), scan = loop(t, 0.9);
+      return [
+        ring2(0, 0, 1.05, magenta, 0.5 + 0.4 * (hash(n) > 0.7 ? 1 : 0), 0.07),
+        seg(-1.1, -1 + scan * 2, 1.1, -1 + scan * 2, magenta, 0.8, 0.07),
+        seg(-0.6 + hash(n + 1) * 0.5, -0.5 + hash(n + 2), 0.7, -0.5 + hash(n + 2), cyan, hash(n + 3) > 0.45 ? 0.9 : 0, 0.12),
+        seg(-0.2, 0.2 + hash(n + 4) * 0.5, 1, 0.2 + hash(n + 4) * 0.5, magenta, hash(n + 5) > 0.5 ? 0.9 : 0, 0.1),
+        dot(0, 0, 0.12, magenta, 0.5 + 0.5 * wave(t, 2))
+      ];
+    }
+  },
+  jacked_in: {
+    gmOnly: true,
+    slots: 6,
+    color: cyan,
+    frame: (t) => [0, 1, 2, 3, 4, 5].map((i) => {
+      const a = t * 1.6 + i / 6 * TAU;
+      return seg(Math.cos(a) * 1, Math.sin(a) * 1, Math.cos(a + 0.35) * 1, Math.sin(a + 0.35) * 1, cyan, i % 2 ? 0.45 : 1, 0.1);
+    })
+  },
+  puppeted: {
+    gmOnly: true,
+    slots: 6,
+    color: magenta,
+    frame: (t) => {
+      const sway = 0.18 * Math.sin(t * 2);
+      return [
+        seg(-0.7 + sway, -2, 0.7 + sway, -2, magenta, 0.9, 0.09),
+        ...[-0.55, -0.18, 0.18, 0.55].map((x) => seg(x * 1.2 + sway, -2, x * 0.7, -0.4, magenta, 0.75, 0.04)),
+        dot(0, -0.1, 0.1, magenta, 0.6 + 0.4 * wave(t, 3))
+      ];
+    }
+  },
+  lured: {
+    gmOnly: true,
+    slots: 3,
+    color: PURPLE,
+    frame: (t) => [0, 1, 2].map((i) => {
+      const k = loop(t, 0.7, i / 3);
+      return ring2(0, 0, 1.9 - k * 1, PURPLE, Math.sin(k * Math.PI) * 0.85, 0.07);
+    })
+  },
+  slowed: {
+    slots: 5,
+    color: amber,
+    frame: (t) => [
+      ring2(0, 0, 1, amber, 0.55, 0.12),
+      ...[0, 1, 2, 3].map((i) => {
+        const a = -t * 0.5 + i / 4 * TAU;
+        return seg(Math.cos(a) * 0.82, Math.sin(a) * 0.82, Math.cos(a) * 1.2, Math.sin(a) * 1.2, amber, 0.9, 0.1);
+      })
+    ]
+  },
+  impaired_movement: {
+    slots: 3,
+    color: amber,
+    frame: (t) => [0, 1, 2].map((i) => {
+      const k = loop(t, 0.8, i / 3);
+      return seg(-0.3 - k * 1, -0.4 + i * 0.4, -0.9 - k * 1, -0.4 + i * 0.4, amber, (1 - k) * 0.85, 0.09);
+    })
+  },
+  sonic_shocked: {
+    slots: 3,
+    color: cyan,
+    frame: (t) => {
+      const sh = 0.08 * Math.sin(t * 40);
+      return [0, 1, 2].map((i) => ring2(sh, 0, 0.7 + loop(t, 1.4, i / 3) * 0.9, cyan, 0.8 * (1 - loop(t, 1.4, i / 3)), 0.07));
+    }
+  },
+  short_circuited: {
+    gmOnly: true,
+    slots: 4,
+    color: cyan,
+    frame: (t) => {
+      const n = Math.floor(t * 8);
+      return [0, 1, 2, 3].map((i) => {
+        const a = hash(n * 4 + i) * TAU, b = a + (hash(n + i * 5) - 0.5) * 1.6;
+        return seg(Math.cos(a) * 0.7, Math.sin(a) * 0.7, Math.cos(b) * 1.35, Math.sin(b) * 1.35, hash(n + i) > 0.5 ? cyan : WHITE, hash(n + i * 3) > 0.35 ? 0.95 : 0, 0.07);
+      });
+    }
+  },
+  cyberware_malfunction: {
+    gmOnly: true,
+    slots: 4,
+    color: danger,
+    frame: (t) => {
+      const n = Math.floor(t * 6);
+      return [
+        ring2(0, 0, 1, danger, hash(n) > 0.4 ? 0.8 : 0.2, 0.08),
+        ...[0, 1, 2].map((i) => seg(-0.8 + hash(n + i) * 0.5, -0.6 + i * 0.6, 0.2 + hash(n + i + 8) * 0.8, -0.6 + i * 0.6, hash(n + i + 3) > 0.5 ? danger : cyan, hash(n + i + 5) > 0.4 ? 0.9 : 0, 0.1))
+      ];
+    }
+  },
+  shard_ejected: {
+    gmOnly: true,
+    slots: 2,
+    color: cyan,
+    frame: (t) => [dot(1.5, -0.8, 0.22, cyan, hash(Math.floor(t * 5)) > 0.25 ? 0.95 : 0.3), ring2(1.5, -0.8, 0.3 + 0.1 * wave(t, 2), cyan, 0.6, 0.05)]
+  },
+  emp_stunned: {
+    slots: 4,
+    color: cyan,
+    frame: (t) => {
+      const k = loop(t, 0.9), n = Math.floor(t * 12);
+      return [
+        ring2(0, 0, 0.6 + k * 0.7, cyan, (1 - k) * 0.9, 0.1),
+        ring2(0, 0, 1, cyan, hash(n) > 0.5 ? 0.6 : 0.15, 0.06),
+        seg(-0.9, (hash(n + 1) - 0.5) * 1.6, 0.9, (hash(n + 1) - 0.5) * 1.6, WHITE, hash(n + 2) > 0.5 ? 0.6 : 0, 0.05),
+        seg(-0.9, (hash(n + 3) - 0.5) * 1.6, 0.9, (hash(n + 3) - 0.5) * 1.6, cyan, hash(n + 4) > 0.5 ? 0.6 : 0, 0.05)
+      ];
+    }
+  }
+};
+var SUPERSEDES = { bleeding_out: ["bleeding"] };
+var PUBLIC_CONDITIONS = Object.keys(EFFECTS).filter((id) => !EFFECTS[id].gmOnly);
+var GM_ONLY_CONDITIONS = Object.keys(EFFECTS).filter((id) => EFFECTS[id].gmOnly);
+function stingerFrame(kind, k, color) {
+  const e = clamp01(k);
+  const r = kind === "on" ? 0.9 + e * 1.1 : 2 - e * 1.1;
+  return [ring2(0, 0, r, color, (1 - e) * 0.95, 0.12), ring2(0, 0, r * 0.7, WHITE, (1 - e) * 0.5, 0.06)];
+}
+var STINGER_SLOTS = 2;
+var STINGER_SECONDS = 0.5;
+
+// owlbear-extension/src/condfx/driver.js
+var TAG2 = "com.codelock.gm/condfx";
+var TICK_MS = 100;
+var MAX_ITEMS = 220;
+var MIN_TOKEN = 12;
+var gmOnly = {};
+function conditionsFor(item, isGm, gm = gmOnly) {
+  const raw = item.metadata?.[CONDITIONS_META];
+  const pub = Array.isArray(raw) ? raw.filter((id) => typeof id === "string" && PUBLIC_CONDITIONS.includes(id)) : [];
+  const extra = isGm && Array.isArray(gm[item.id]) ? gm[item.id].filter((id) => EFFECTS[id]) : [];
+  const all = [.../* @__PURE__ */ new Set([...pub, ...extra])];
+  const hidden = new Set(all.flatMap((id) => SUPERSEDES[id] ?? []));
+  return all.filter((id) => !hidden.has(id)).slice(0, 6);
+}
+function makeItem(spec) {
+  if (spec === "seg") {
+    return buildCurve().points([{ x: 0, y: 0 }, { x: 1, y: 0 }]).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+  }
+  return buildShape().shapeType("CIRCLE").width(1).height(1).fillColor("#ffffff").fillOpacity(0).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+}
+function applyPrimitive(d, p, cx, cy, u) {
+  if (p.k === "seg") {
+    d.points = [{ x: cx + p.x1 * u, y: cy + p.y1 * u }, { x: cx + p.x2 * u, y: cy + p.y2 * u }];
+    d.style.strokeColor = p.c;
+    d.style.strokeOpacity = p.a;
+    d.style.strokeWidth = Math.max(1, p.w * u);
+    return;
+  }
+  const r = Math.max(0.5, p.r * u);
+  d.width = r * 2;
+  d.height = r * 2;
+  d.position = { x: cx + p.x * u - r, y: cy + p.y * u - r };
+  if (p.k === "dot") {
+    d.style.fillColor = p.c;
+    d.style.fillOpacity = p.a;
+    d.style.strokeOpacity = 0;
+  } else {
+    d.style.fillOpacity = 0;
+    d.style.strokeColor = p.c;
+    d.style.strokeOpacity = p.a;
+    d.style.strokeWidth = Math.max(1, p.w * u);
+  }
+}
+function startConditionFx() {
+  lib_default.onReady(async () => {
+    const isGm = await lib_default.player.getRole() === "GM";
+    const tokens = /* @__PURE__ */ new Map();
+    const owned = /* @__PURE__ */ new Set();
+    let timer = null, busy = false, refreshing = false, again = false, ready = false;
+    const t0 = performance.now();
+    const now = () => (performance.now() - t0) / 1e3;
+    async function drop(ids) {
+      if (ids.length) {
+        ids.forEach((i) => owned.delete(i));
+        try {
+          await lib_default.scene.local.deleteItems(ids);
+        } catch {
+        }
+      }
+    }
+    const idsOf = (tk) => [...tk.effects.flatMap((e) => e.ids), ...tk.stingers.flatMap((s) => s.ids)];
+    async function refresh() {
+      if (refreshing) {
+        again = true;
+        return;
+      }
+      refreshing = true;
+      try {
+        if (!ready || !await lib_default.scene.isReady()) {
+          await clearAll();
+          return;
+        }
+        const items = await lib_default.scene.items.getItems((i) => Array.isArray(i.metadata?.[CONDITIONS_META]) || isGm && gmOnly[i.id]?.length);
+        const want = /* @__PURE__ */ new Map();
+        for (const it of items) {
+          const c = conditionsFor(it, isGm);
+          if (c.length) want.set(it.id, c);
+        }
+        for (const [id, tk] of [...tokens]) if (!want.has(id)) {
+          for (const e of tk.effects) {
+            await drop(e.ids);
+          }
+          tk.effects = [];
+          tk.conds = [];
+          if (!tk.stingers.length) {
+            tokens.delete(id);
+          }
+        }
+        let budget = MAX_ITEMS - [...tokens.values()].reduce((n2, t) => n2 + idsOf(t).length, 0);
+        const bounds = await Promise.all([...want.keys()].map((id) => lib_default.scene.items.getItemBounds([id]).catch(() => null)));
+        const toAdd = [];
+        let n = 0;
+        for (const [id, conds] of want) {
+          const b = bounds[n++];
+          if (!b || !Number.isFinite(b.center?.x)) {
+            const old = tokens.get(id);
+            if (old) {
+              await drop(idsOf(old));
+              tokens.delete(id);
+            }
+            continue;
+          }
+          const u = Math.min(b.width, b.height) / 2;
+          if (u * 2 < MIN_TOKEN) continue;
+          let tk = tokens.get(id);
+          if (!tk) {
+            tk = { cx: 0, cy: 0, u, conds: [], effects: [], stingers: [] };
+            tokens.set(id, tk);
+          }
+          tk.cx = b.center.x;
+          tk.cy = b.center.y;
+          tk.u = u;
+          for (const cid of conds) {
+            if (tk.conds.includes(cid)) continue;
+            const def = EFFECTS[cid];
+            if (budget < def.slots + STINGER_SLOTS) continue;
+            const probe = def.frame(0);
+            const e = { id: cid, slots: def.slots, ids: [], kinds: probe.map((p) => p.k) };
+            for (const k of e.kinds) {
+              const it = makeItem(k === "seg" ? "seg" : "shape");
+              e.ids.push(it.id);
+              toAdd.push(it);
+              owned.add(it.id);
+            }
+            tk.effects.push(e);
+            tk.conds.push(cid);
+            budget -= def.slots;
+            const s = { kind: "on", t0: now(), color: def.color, ids: [] };
+            for (let i = 0; i < STINGER_SLOTS; i++) {
+              const it = makeItem("shape");
+              s.ids.push(it.id);
+              toAdd.push(it);
+              owned.add(it.id);
+            }
+            tk.stingers.push(s);
+            budget -= STINGER_SLOTS;
+          }
+          for (const e of [...tk.effects]) if (!conds.includes(e.id)) {
+            await drop(e.ids);
+            tk.effects = tk.effects.filter((x) => x !== e);
+            tk.conds = tk.conds.filter((x) => x !== e.id);
+          }
+        }
+        if (toAdd.length) await lib_default.scene.local.addItems(toAdd);
+        if (tokens.size && !timer) timer = setInterval(tick, TICK_MS);
+      } catch {
+      } finally {
+        refreshing = false;
+        if (again) {
+          again = false;
+          refresh();
+        }
+      }
+    }
+    async function clearAll() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      const ids = [...owned];
+      owned.clear();
+      tokens.clear();
+      if (ids.length) {
+        try {
+          await lib_default.scene.local.deleteItems(ids);
+        } catch {
+        }
+      }
+    }
+    async function tick() {
+      if (busy) return;
+      const t = now();
+      const plan = /* @__PURE__ */ new Map();
+      const dead = [];
+      for (const [id, tk] of tokens) {
+        for (const e of tk.effects) {
+          const prims = EFFECTS[e.id].frame(t);
+          for (let i = 0; i < e.ids.length; i++) plan.set(e.ids[i], [prims[i], tk.cx, tk.cy, tk.u]);
+        }
+        for (const s of [...tk.stingers]) {
+          const k = (t - s.t0) / STINGER_SECONDS;
+          if (k >= 1) {
+            dead.push(...s.ids);
+            tk.stingers = tk.stingers.filter((x) => x !== s);
+            continue;
+          }
+          const prims = stingerFrame(s.kind, k, s.color);
+          for (let i = 0; i < s.ids.length; i++) plan.set(s.ids[i], [prims[i], tk.cx, tk.cy, tk.u]);
+        }
+      }
+      if (!plan.size && !dead.length) {
+        if (!tokens.size) {
+          clearInterval(timer);
+          timer = null;
+        }
+        return;
+      }
+      busy = true;
+      try {
+        if (plan.size) await lib_default.scene.local.updateItems([...plan.keys()], (drafts) => {
+          for (const d of drafts) {
+            const row = plan.get(d.id);
+            if (row?.[0]) applyPrimitive(d, row[0], row[1], row[2], row[3]);
+          }
+        });
+        await drop(dead);
+      } catch {
+      } finally {
+        busy = false;
+      }
+    }
+    let deb = null;
+    const soon = () => {
+      clearTimeout(deb);
+      deb = setTimeout(refresh, 80);
+    };
+    if (isGm) onGmConditions((m) => {
+      gmOnly = m;
+      soon();
+    });
+    lib_default.scene.items.onChange(soon);
+    lib_default.scene.onReadyChange((r) => {
+      ready = r;
+      r ? refresh() : clearAll();
+    });
+    ready = await lib_default.scene.isReady();
+    refresh();
+    globalThis.__condfx = { stats: () => ({ tokens: tokens.size, items: owned.size }), refresh };
   });
 }
 
@@ -4527,20 +5138,93 @@ async function boundsOf(id) {
 }
 function valid(fx) {
   const ok = (v) => typeof v === "string" && v.length > 0 && v.length < 100;
-  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean");
+  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean") && (fx.crit === void 0 || typeof fx.crit === "boolean");
 }
-var dot = (p, r, color) => buildShape().shapeType("CIRCLE").width(r * 2).height(r * 2).position({ x: p.x - r, y: p.y - r }).fillColor(color).fillOpacity(1).strokeOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).build();
-async function animate(items, steps, frame) {
-  await lib_default.scene.local.addItems(items);
+var clamp012 = (v) => Math.max(0, Math.min(1, v));
+var ease = (k) => 1 - (1 - k) * (1 - k);
+var WHITE2 = "#f4f4ff";
+var YELLOW2 = "#ffe14d";
+var GREY2 = "#8a8aa0";
+var prim = {
+  dot: (x, y, r, c, a) => ({ k: "dot", x, y, r, c, a }),
+  ring: (x, y, r, c, a, w) => ({ k: "ring", x, y, r, c, a, w }),
+  seg: (x1, y1, x2, y2, c, a, w) => ({ k: "seg", x1, y1, x2, y2, c, a, w })
+};
+async function timeline(kinds, frame, ms) {
+  const items = kinds.map((k) => makeItem(k === "seg" ? "seg" : "shape"));
   const ids = items.map((i) => i.id);
+  await lib_default.scene.local.addItems(items);
   try {
+    const steps = Math.max(2, Math.round(ms / FRAME_MS));
     for (let n = 1; n <= steps; n++) {
       await sleep(FRAME_MS);
-      await lib_default.scene.local.updateItems(ids, (drafts) => frame(drafts, n / steps));
+      const prims = frame(n / steps);
+      await lib_default.scene.local.updateItems(ids, (drafts) => {
+        drafts.forEach((d, i) => prims[i] && applyPrimitive(d, prims[i], 0, 0, 1));
+      });
     }
   } finally {
     await lib_default.scene.local.deleteItems(ids);
   }
+}
+function rangedFrames(from, to, ra, rt, hit, crit) {
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const hitC = hit === false ? GREY2 : THEME.danger, big = crit ? 1.6 : 1;
+  const kinds = ["dot", "ring", "dot", "seg", "seg", "seg", "seg", "ring", "ring", "dot", "dot", "dot", "dot", "dot", "dot", "dot", "dot", "seg"];
+  const frame = (k) => {
+    const f = clamp012(k / 0.12);
+    const fly = clamp012((k - 0.06) / 0.4), head = ease(fly);
+    const hx = from.x + dx * head, hy = from.y + dy * head;
+    const imp = clamp012((k - 0.46) / 0.54);
+    const out = [];
+    out.push(prim.dot(from.x + ux * ra * 0.8, from.y + uy * ra * 0.8, ra * 0.45 * (1 - f * 0.4), YELLOW2, k < 0.14 ? 1 - f * 0.7 : 0));
+    out.push(prim.ring(from.x + ux * ra * 0.8, from.y + uy * ra * 0.8, ra * (0.3 + f * 0.7), THEME.amber, k < 0.14 ? 1 - f : 0, ra * 0.12));
+    out.push(prim.dot(hx, hy, Math.max(3, rt * 0.14), WHITE2, fly > 0 && fly < 1 ? 1 : 0));
+    for (let i = 0; i < 4; i++) {
+      const back = (i + 1) * 0.07, p0 = Math.max(0, head - back + 0.07), p1 = Math.max(0, head - back);
+      out.push(prim.seg(from.x + dx * p0, from.y + dy * p0, from.x + dx * p1, from.y + dy * p1, i < 2 ? THEME.amber : THEME.cyan, fly > 0 && fly < 1 ? 0.85 - i * 0.2 : 0, Math.max(2, rt * (0.16 - i * 0.03))));
+    }
+    const e = ease(imp);
+    out.push(prim.ring(to.x, to.y, rt * (0.3 + 1.2 * big * e), hitC, imp > 0 ? 1 - imp : 0, Math.max(2, rt * 0.14)));
+    out.push(prim.ring(to.x, to.y, rt * (0.2 + 0.7 * big * e), crit && hit !== false ? WHITE2 : hitC, imp > 0 && (crit || hit !== false) ? (1 - imp) * 0.8 : 0, Math.max(2, rt * 0.08)));
+    out.push(prim.dot(to.x, to.y, rt * 0.5 * big * (1 - imp), hit === false ? GREY2 : WHITE2, imp > 0 && imp < 0.45 ? 0.9 * (1 - imp / 0.45) : 0));
+    for (let i = 0; i < 7; i++) {
+      const a = i / 7 * Math.PI * 2 + 0.4, d = rt * (0.3 + 1.1 * big * e) * (0.7 + 0.3 * (i * 37 % 5) / 4);
+      out.push(prim.dot(to.x + Math.cos(a) * d, to.y + Math.sin(a) * d, Math.max(2, rt * 0.09 * (1 - imp)), i % 2 ? YELLOW2 : hitC, imp > 0 ? (hit === false ? 0.5 : 1) * (1 - imp) : 0));
+    }
+    const ang = Math.atan2(uy, ux) + 0.35, rl = rt * 2.2 * ease(imp);
+    out.push(prim.seg(to.x, to.y, to.x + Math.cos(ang) * rl, to.y + Math.sin(ang) * rl, THEME.amber, hit === false && imp > 0 ? 0.9 * (1 - imp) : 0, Math.max(2, rt * 0.1)));
+    return out;
+  };
+  return { kinds, frame, ms: 760 };
+}
+function meleeFrames(to, rt, hit, crit) {
+  const c = hit === false ? GREY2 : THEME.danger, w = rt * (crit ? 1.9 : 1.5);
+  const kinds = [];
+  for (let i = 0; i < 3; i++) kinds.push("seg", "seg", "seg", "seg");
+  kinds.push("ring", "dot");
+  const frame = (k) => {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const head = clamp012((k - i * 0.16) / 0.24), fade = 1 - clamp012((k - i * 0.16 - 0.24) / 0.5);
+      const dir = i === 1 ? -1 : 1, off = (i - 1) * rt * 0.55;
+      const pt = (s) => ({
+        // a curved diagonal slash
+        x: to.x + (s - 0.5) * 2 * w * dir * 0.8 + off * 0.6 + Math.sin(s * Math.PI) * w * 0.28 * dir,
+        y: to.y + (s - 0.5) * 2 * w * 0.9 + off * 0.2 - Math.sin(s * Math.PI) * w * 0.12
+      });
+      for (let j = 0; j < 4; j++) {
+        const s0 = j / 4, s1 = Math.min((j + 1) / 4, head), p = pt(s0), q = pt(Math.max(s0, s1));
+        const on = head > s0 ? fade : 0;
+        out.push(prim.seg(p.x, p.y, q.x, q.y, i === 1 ? WHITE2 : c, on * (hit === false ? 0.55 : 1), Math.max(3, rt * (0.2 - j * 0.02) * (i === 1 ? 0.6 : 1))));
+      }
+    }
+    const imp = clamp012((k - 0.3) / 0.7);
+    out.push(prim.ring(to.x, to.y, rt * (0.3 + 1 * ease(imp) * (crit ? 1.5 : 1)), c, hit === false || imp <= 0 ? 0 : 1 - imp, Math.max(2, rt * 0.12)));
+    out.push(prim.dot(to.x, to.y, rt * 0.45 * (1 - imp), WHITE2, hit !== false && imp > 0 && imp < 0.4 ? 0.9 * (1 - imp / 0.4) : 0));
+    return out;
+  };
+  return { kinds, frame, ms: 620 };
 }
 async function playAttack(fx) {
   if (!valid(fx) || active >= MAX_ACTIVE) return;
@@ -4549,35 +5233,10 @@ async function playAttack(fx) {
   if (!a || !t) return;
   active++;
   try {
-    const from = centre(a), to = centre(t);
-    const r = Math.max(6, Math.min(t.width, t.height) / 2);
-    const hitColor = fx.hit === false ? THEME.muted ?? "#7a7a90" : THEME.danger ?? "#ff3b3b";
-    if (fx.kind === "ranged") {
-      const tracer = dot(from, Math.max(4, r / 4), THEME.amber ?? "#ffaa00");
-      await animate([tracer], 8, (d, k) => {
-        for (const i of d) i.position = { x: from.x + (to.x - from.x) * k - Math.max(4, r / 4), y: from.y + (to.y - from.y) * k - Math.max(4, r / 4) };
-      });
-      const burst = dot(to, r * 0.4, hitColor);
-      await animate([burst], 7, (d, k) => {
-        for (const i of d) {
-          const rr = r * (0.4 + 0.9 * k);
-          i.width = rr * 2;
-          i.height = rr * 2;
-          i.position = { x: to.x - rr, y: to.y - rr };
-          i.style.fillOpacity = 1 - k;
-        }
-      });
-    } else {
-      const w = r * 1.6;
-      const slash = (i) => buildCurve().points([
-        { x: to.x - w + i * r * 0.5, y: to.y - w },
-        { x: to.x + w + i * r * 0.5, y: to.y + w }
-      ]).strokeColor(hitColor).strokeWidth(Math.max(3, r / 5)).strokeOpacity(1).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).build();
-      const marks = [slash(-1), slash(0), slash(1)];
-      await animate(marks, 8, (d, k) => {
-        for (const i of d) i.style.strokeOpacity = 1 - k;
-      });
-    }
+    const crit = fx.crit === true;
+    const rt = Math.max(8, Math.min(t.width, t.height) / 2), ra = Math.max(8, Math.min(a.width, a.height) / 2);
+    const tl = fx.kind === "ranged" ? rangedFrames(centre(a), centre(t), ra, rt, fx.hit, crit) : meleeFrames(centre(t), rt, fx.hit, crit);
+    await timeline(tl.kinds, tl.frame, tl.ms);
   } catch {
   } finally {
     active--;
@@ -4594,7 +5253,7 @@ async function announceAttack(fx) {
   if (!valid(fx)) return;
   playAttack(fx);
   try {
-    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit }, { destination: "REMOTE" });
+    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit, ...fx.crit === true ? { crit: true } : {} }, { destination: "REMOTE" });
   } catch {
   }
 }
@@ -4632,7 +5291,6 @@ function cleanDeclaration(d) {
   if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
   return out;
 }
-var ownsToken = (playerId, item) => !!playerId && !!item && item.createdUserId === playerId;
 
 // owlbear-extension/src/attacks.js
 function startAttacks(bridge) {
@@ -4667,7 +5325,6 @@ function startAttacks(bridge) {
         const from = items.find((i) => i.id === d.fromItemId), to = items.find((i) => i.id === d.toItemId);
         const pc = pcs.find((p) => p.itemId === d.fromItemId);
         if (!pc) return;
-        if (pc.playerId ? pc.playerId !== sender.id : !ownsToken(sender.id, from)) return;
         const msg = {
           type: "attack-declared",
           declId: d.declId,
@@ -4708,19 +5365,6 @@ function startAttacks(bridge) {
       return false;
     }
   };
-}
-
-// owlbear-extension/src/gmConditions.js
-var latest2 = {};
-var listeners = /* @__PURE__ */ new Set();
-function setGmConditions(map) {
-  latest2 = map && typeof map === "object" ? map : {};
-  for (const fn of listeners) {
-    try {
-      fn(latest2);
-    } catch {
-    }
-  }
 }
 
 // owlbear-extension/src/client.js
@@ -4881,8 +5525,20 @@ function startClient(role, onStatus = () => {
 }
 
 // owlbear-extension/src/hpbars.js
-var TAG2 = "com.codelock.gm/hpbar";
-var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+var TAG3 = "com.codelock.gm/hpbar";
+var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
+var K = 0.5523;
+var ring3 = (a, width, opacity) => {
+  const { cx, cy, r } = a, k = r * K;
+  return buildPath().position({ x: 0, y: 0 }).fillOpacity(0).strokeColor(a.color).strokeOpacity(opacity).strokeWidth(width).commands([
+    [Command.MOVE, cx + r, cy],
+    [Command.CUBIC, cx + r, cy + k, cx + k, cy + r, cx, cy + r],
+    [Command.CUBIC, cx - k, cy + r, cx - r, cy + k, cx - r, cy],
+    [Command.CUBIC, cx - r, cy - k, cx - k, cy - r, cx, cy - r],
+    [Command.CUBIC, cx + k, cy - r, cx + r, cy - k, cx + r, cy],
+    [Command.CLOSE]
+  ]).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
+};
 function startHpBars() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
@@ -4905,6 +5561,7 @@ function startHpBars() {
         const bounds = await Promise.all(items.map((i) => lib_default.scene.items.getItemBounds([i.id])));
         const tracked = items.map((i, n) => ({ id: i.id, hp: i.metadata[HP_KEY].hp, hpMax: i.metadata[HP_KEY].hpMax, bounds: bounds[n] }));
         const out = [];
+        for (const a of planAuras(tracked)) out.push(ring3(a, Math.max(10, a.r * 0.22), 0.22), ring3(a, Math.max(4, a.r * 0.08), 0.95));
         for (const b of planHpBars(tracked)) {
           out.push(
             rect(b.back, THEME.bg, 0.85, THEME.border),
@@ -4930,10 +5587,54 @@ function startHpBars() {
   });
 }
 
+// owlbear-extension/src/card.js
+var CARD_ID = "com.codelock.gm/player-card";
+var SIDE_KEY = "codelock.card.side";
+var cardSide = () => localStorage.getItem(SIDE_KEY) === "left" ? "left" : "right";
+async function openCard(itemId = "") {
+  const [vw, vh] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+  const side = cardSide();
+  const horizontal = side === "left" ? "LEFT" : "RIGHT";
+  await lib_default.popover.open({
+    id: CARD_ID,
+    url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(itemId)}`,
+    width: Math.max(260, Math.min(440, vw - 24)),
+    height: Math.max(300, Math.min(560, vh - 90)),
+    disableClickAway: true,
+    anchorReference: "POSITION",
+    anchorPosition: { left: side === "left" ? 12 : vw - 84, top: 64 },
+    anchorOrigin: { horizontal, vertical: "TOP" },
+    transformOrigin: { horizontal, vertical: "TOP" }
+  });
+}
+
 // owlbear-extension/src/playerMenu.js
+var TOOL2 = "com.codelock.gm/player-tool";
+var PLAYER = { roles: ["PLAYER"] };
 function startPlayerMenu() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "PLAYER") return;
+    try {
+      await lib_default.tool.create({ id: TOOL2, icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-tool.svg", label: "GWS Tactical", filter: PLAYER }] });
+      await lib_default.tool.createMode({
+        id: "com.codelock.gm/mode-act",
+        icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-enemy.svg", label: "Act as a character (tap a token)", filter: { ...PLAYER, activeTools: [TOOL2] } }],
+        // Tapping any token opens the card on it; the card falls back to the first character if it is not one.
+        onToolClick: async (_ctx, ev) => {
+          if (ev.target) {
+            await lib_default.player.select([ev.target.id], true);
+            await openCard(ev.target.id);
+          }
+        }
+      });
+      await lib_default.tool.createAction({
+        id: "com.codelock.gm/open-card",
+        icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg", label: "Open action card", filter: { ...PLAYER, activeTools: [TOOL2] } }],
+        onClick: () => openCard()
+      });
+    } catch (err) {
+      console.error("[GWS] player tool failed", err);
+    }
     await lib_default.contextMenu.create({
       id: "com.codelock.gm/player-attack",
       icons: [{
@@ -4941,16 +5642,7 @@ function startPlayerMenu() {
         label: "GWS: Attack / act\u2026",
         filter: { every: [{ key: "layer", value: "CHARACTER" }], max: 1, roles: ["PLAYER"] }
       }],
-      onClick: async (context) => {
-        const item = context.items[0];
-        await lib_default.popover.open({
-          id: "com.codelock.gm/player-card",
-          url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(item.id)}`,
-          width: Math.min(480, screen.availWidth || 480),
-          height: 560,
-          disableClickAway: true
-        });
-      }
+      onClick: (context) => openCard(context.items[0].id)
     });
   });
 }
@@ -4961,3 +5653,4 @@ startOverlay();
 startHpBars();
 startFx();
 startPlayerMenu();
+startConditionFx();
