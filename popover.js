@@ -4243,8 +4243,7 @@ function cleanDeclaration(d) {
   if (!ACTION_IDS.includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
   const out = { declId: d.declId, action, fromItemId: d.fromItemId };
   if (action === "other") {
-    if (!str(d.note, 200)) return null;
-    out.note = d.note;
+    if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;
     return out;
   }
   if (needsWeapon(action)) {
@@ -5390,8 +5389,9 @@ function startAttacks(bridge) {
           playerId: sender.id,
           playerName: String(sender.name ?? "").slice(0, 100)
         };
-        if (d.action === "other") msg.note = d.note;
-        else {
+        if (d.action === "other") {
+          if (d.note) msg.note = d.note;
+        } else {
           for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
@@ -5680,7 +5680,7 @@ function startPlayerPanel(root) {
   let pcs = [], mine = [], payload = null, me = null, curId = null;
   let action = "attack", pcIdx = 0, wIdx = 0, target = null, meters = null;
   let area = "head", inner = "run", moveId = "", moved = false, prone = false;
-  let roll = "", dmg = "", crit = false, note = "", status = "";
+  let roll = "", dmg = "", crit = false, note = "", status = "", cands = [], manual = false;
   const sent = /* @__PURE__ */ new Set();
   const delivered = /* @__PURE__ */ new Set();
   let lastBeat = 0, pending = null, pendingTimer = null;
@@ -5831,14 +5831,13 @@ function startPlayerPanel(root) {
       ${action === "hold" ? `<select id="inner" aria-label="Held action">${Object.entries(ACTIONS).filter(([id]) => canHold(id) && id !== "hold").map(([id, x]) => opt(id, x.label, id === inner)).join("")}</select>` : ""}
       ${action === "martial" ? martialMoves().length ? `<select id="move" aria-label="Move">${martialMoves().map((r) => opt(r.id, `${r.label} \xB7 DV ${r.cells[0]}`, r.id === moveId)).join("")}</select>
         <div class="sub">${esc(mm?.cells?.[1] ?? "")}</div><div class="sub">${esc(mm?.cells?.[2] ?? "")}</div>` : '<div class="sub">The martial arts list comes from your GM. Open the rules panel once to load it.</div>' : ""}
-      ${needT ? `<div class="sub tgt">${target ? `Target: <b>${esc(target.name)}</b>${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>` : ""}
+      ${needT ? `<div class="label">Target${target && meters != null ? ` \xB7 ${meters} m` : ""}</div><div class="chips tgts">${cands.length ? cands.map((c) => `<button type="button" data-tgt="${esc(c.id)}" class="pcchip ${target?.id === c.id ? "sel" : ""}">${esc(c.name)} \xB7 ${c.meters} m</button>`).join("") : '<span class="sub">No other tokens on the map.</span>'}</div>` : ""}
       ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}" ${lockedUI ? "disabled" : ""}>
           <button type="button" id="rollbtn" ${lockedUI ? "disabled" : ""}>Roll d10</button></div><div id="rolldetail">${rpd ? chipHtml(rpd, false) : `<div class="sub dice">${esc(rollDetail())}</div>`}${rp && rollTyped ? '<span class="tagc typed">typed \u270E</span>' : ""}</div>` : ""}
       ${preview ? `<div class="preview ${/HIT/.test(preview) ? "hit" : /MISS/.test(preview) ? "miss" : ""}" id="preview">${esc(preview)}</div>` : '<div id="preview"></div>'}
       ${showDmg ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage" ${lockedUI ? "disabled" : ""}>
           <button type="button" id="dmgbtn" ${lockedUI ? "disabled" : ""}>Roll ${esc(dmgNotation ?? "")}</button></div><div id="dmgdetail">${dp?.dice ? chipHtml({ dice: dp.dice, total: dp.total }, true) + (dp.crit ? '<span class="tagc hot">critical: two or more 6s</span>' : "") : `<div class="sub dice">${esc(dmgDetail())}</div>`}</div>
           ${dp?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
-      ${["other", "hold", "shell", "grenade", "throwObject"].includes(action) ? `<input id="note" type="text" maxlength="150" placeholder="${action === "other" ? "What are you doing?" : "Anything the GM should know (optional)"}" value="${esc(note)}">` : ""}
       <div class="sub ${gmUp() ? "" : "warn"}" id="gmstate">${gmUp() ? "GM tracker connected." : "The GM's tracker is not connected. You cannot send until it is."}</div>
       ${phase === "sending" ? '<button type="button" class="state wide" disabled>SENDING\u2026</button>' : phase === "delivered" ? '<button type="button" class="state ok wide" disabled>DELIVERED \u2713 \xB7 WAITING FOR THE GM</button>' : `<button type="button" id="send" class="action wide" ${allowed.ok && gmUp() ? "" : "disabled"}>${phase === "timeout" || phase === "rejected" ? "Send again" : "Send to GM"}</button>`}
       ${lockedUI ? '<div class="sub lockrow"><span>Send is locked until the GM answers</span><button type="button" id="cancel" class="linkbtn">Cancel</button></div>' : ""}
@@ -5846,6 +5845,17 @@ function startPlayerPanel(root) {
       <div class="sub" id="pstatus">${esc(status)}</div>`;
     const $ = (id) => root.querySelector("#" + id);
     bindPick();
+    root.querySelectorAll("[data-tgt]").forEach((b) => {
+      b.onclick = () => {
+        manual = true;
+        const c = cands.find((x) => x.id === b.dataset.tgt);
+        if (c) {
+          target = { id: c.id, name: c.name };
+          meters = c.meters;
+        }
+        render();
+      };
+    });
     root.querySelectorAll("[data-act]").forEach((b) => {
       b.onclick = () => {
         action = b.dataset.act;
@@ -5859,7 +5869,7 @@ function startPlayerPanel(root) {
           phase = "compose";
           phaseText = "";
         }
-        render();
+        refreshTarget();
       };
     });
     if ($("more")) $("more").onclick = () => {
@@ -5906,6 +5916,14 @@ function startPlayerPanel(root) {
       const r = rollD10Detailed();
       roll = r.dice.join(" ");
       rollTyped = false;
+      const c = calc();
+      if (c.showDmg && dmg.trim() === "") {
+        const d = rollNotation(c.dmgNotation);
+        if (d) {
+          dmg = d.dice.join(" ");
+          crit = d.hasCrit;
+        }
+      }
       render();
     };
     if ($("dmg")) $("dmg").oninput = (e) => {
@@ -5927,9 +5945,6 @@ function startPlayerPanel(root) {
     if ($("crit")) $("crit").onchange = (e) => {
       crit = e.target.checked;
     };
-    if ($("note")) $("note").oninput = (e) => {
-      note = e.target.value;
-    };
     if ($("send")) $("send").onclick = send;
     if ($("cancel")) $("cancel").onclick = () => {
       lock();
@@ -5945,6 +5960,7 @@ function startPlayerPanel(root) {
         pcIdx = +b.dataset.pc;
         curId = mine[pcIdx]?.itemId;
         needPick = false;
+        manual = false;
         wIdx = 0;
         status = "";
         roll = "";
@@ -5961,11 +5977,6 @@ function startPlayerPanel(root) {
     const msg = { declId, action, fromItemId: pc.itemId };
     if (rollTyped && ROLLS[action]) msg.typed = true;
     if (action === "other") {
-      if (!note.trim()) {
-        status = "Say what you are doing.";
-        return render();
-      }
-      msg.note = note.trim().slice(0, 200);
     } else {
       if (needsWeapon(action)) msg.weaponIdx = wIdx;
       if (needsTarget(action)) {
@@ -6003,10 +6014,10 @@ function startPlayerPanel(root) {
         }
         msg.move = moveId;
       }
-      if (note.trim() && ["hold", "shell", "grenade", "throwObject"].includes(action)) msg.note = note.trim().slice(0, 150);
     }
     await lib_default.broadcast.sendMessage(DECLARE_CHANNEL, msg, { destination: "REMOTE" });
     sent.add(declId);
+    manual = false;
     roll = "";
     dmg = "";
     crit = false;
@@ -6046,18 +6057,20 @@ function startPlayerPanel(root) {
   }
   async function refreshTarget() {
     const pc = mine[pcIdx];
-    const sel = await lib_default.player.getSelection() ?? [];
-    const id = sel.find((i) => i !== pc?.itemId);
-    target = null;
-    meters = null;
-    if (id && pc) {
-      const [t, from] = await Promise.all([lib_default.scene.items.getItems([id]), lib_default.scene.items.getItems([pc.itemId])]);
-      if (t[0] && from[0]) {
-        const dpi = await lib_default.scene.grid.getDpi();
-        target = { id, name: t[0].name || "token" };
-        meters = rangeReadout(from[0].position, t[0].position, dpi).meters;
-      }
+    cands = [];
+    if (!pc) {
+      target = null;
+      meters = null;
+      return render();
     }
+    const [all, dpi, sel] = await Promise.all([lib_default.scene.items.getItems((i) => i.metadata?.["com.codelock.gm/hp"]?.linked), lib_default.scene.grid.getDpi(), lib_default.player.getSelection()]);
+    const from = all.find((i) => i.id === pc.itemId);
+    if (from) cands = all.filter((i) => i.id !== pc.itemId).map((i) => ({ id: i.id, name: i.name || "token", meters: rangeReadout(from.position, i.position, dpi).meters })).sort((a, b) => a.meters - b.meters).slice(0, 8);
+    const picked = (sel ?? []).find((i) => i !== pc.itemId);
+    const keep = manual && target && cands.find((c) => c.id === target.id);
+    const pick = picked && cands.find((c) => c.id === picked) || keep || (needsTarget(action) ? (action === "stabilize" ? cands.find((c) => pcs.some((p) => p.itemId === c.id)) : cands.find((c) => !pcs.some((p) => p.itemId === c.id))) ?? cands[0] : null) || null;
+    target = pick ? { id: pick.id, name: pick.name } : null;
+    meters = pick ? pick.meters : null;
     render();
   }
   lib_default.onReady(() => {

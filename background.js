@@ -4195,8 +4195,7 @@ function cleanDeclaration(d) {
   if (!ACTION_IDS.includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
   const out = { declId: d.declId, action, fromItemId: d.fromItemId };
   if (action === "other") {
-    if (!str(d.note, 200)) return null;
-    out.note = d.note;
+    if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;
     return out;
   }
   if (needsWeapon(action)) {
@@ -5694,8 +5693,9 @@ function startAttacks(bridge) {
           playerId: sender.id,
           playerName: String(sender.name ?? "").slice(0, 100)
         };
-        if (d.action === "other") msg.note = d.note;
-        else {
+        if (d.action === "other") {
+          if (d.note) msg.note = d.note;
+        } else {
           for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
