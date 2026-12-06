@@ -4264,6 +4264,7 @@ function cleanDeclaration(d) {
     out.dmgTotal = d.dmgTotal;
   }
   if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  if (d.typed === true) out.typed = true;
   const diceOk = (v, hi, max) => Array.isArray(v) && v.length >= 1 && v.length <= max && v.every((n) => Number.isInteger(n) && n >= 1 && n <= hi);
   if (d.rollDice !== void 0 && diceOk(d.rollDice, 10, 12)) out.rollDice = d.rollDice;
   if (d.dmgDice !== void 0 && diceOk(d.dmgDice, 100, 20)) out.dmgDice = d.dmgDice;
@@ -5391,7 +5392,7 @@ function startAttacks(bridge) {
         };
         if (d.action === "other") msg.note = d.note;
         else {
-          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
+          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
             const dpi = await lib_default.scene.grid.getDpi();
@@ -5414,7 +5415,7 @@ function startAttacks(bridge) {
         return true;
       }
       if (msg?.type === "declared-result") {
-        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text }, { destination: "REMOTE" }).catch(() => {
+        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text, ...msg.outcome ? { outcome: msg.outcome } : {} }, { destination: "REMOTE" }).catch(() => {
         });
         return true;
       }
@@ -5650,6 +5651,18 @@ async function openCard(itemId = "") {
     transformOrigin: { horizontal, vertical: "TOP" }
   });
 }
+var full = 560;
+var collapsed = false;
+async function toggleCollapse() {
+  const vh = await lib_default.viewport.getHeight();
+  if (!collapsed) full = Math.max(300, Math.min(560, vh - 90));
+  collapsed = !collapsed;
+  try {
+    await lib_default.popover.setHeight(CARD_ID, collapsed ? 58 : full);
+  } catch {
+  }
+  return collapsed;
+}
 async function closeCard() {
   try {
     await lib_default.popover.close(CARD_ID);
@@ -5746,9 +5759,29 @@ function startPlayerPanel(root) {
     return `${dp.dice.join(" + ")} = ${dp.total}${dp.crit ? " \xB7 CRITICAL (two or more 6s)" : ""}`;
   };
   let shownDmg = false;
+  const QUICK = ["attack", "aimed", "autofire", "reload"];
+  const GROUPS = [
+    ["Action", ["suppress", "shell", "grenade", "melee", "hold", "stow", "shield"]],
+    ["Move", ["getUp", "run"]],
+    ["Free", ["draw"]],
+    ["Grapple", ["grab", "choke", "throwPerson", "humanShield", "throwObject"]],
+    ["Medical", ["stabilize"]],
+    ["Martial arts", ["martial"]]
+  ];
+  let moreOpen = false, needPick = false, rollTyped = false;
+  let phase = "compose", phaseText = "";
+  const ownCount = () => mine.filter((p) => p.own).length;
+  const chipHtml = (rp, six) => rp?.dice ? `<div class="chiprow">${rp.dice.map((n, i) => `${i ? `<span class="op">${rp.kind === "fumble" ? "\u2212" : "+"}</span>` : ""}<span class="chip ${six && n === 6 ? "hot" : ""}">${n}</span>`).join("")}<span class="op">= ${rp.total}</span>${rp.kind === "explode" ? '<span class="tagc">exploded</span>' : rp.kind === "fumble" ? '<span class="tagc">fumble</span>' : ""}</div>` : "";
+  const steps = (needT, rollOk, dmgOk) => {
+    const list = [["Action", true], ...needT ? [["Target", !!target]] : [], ["Roll", rollOk && dmgOk], ["Send", phase !== "compose"]];
+    let cur = list.findIndex((x) => !x[1]);
+    if (cur < 0) cur = list.length - 1;
+    return `<div class="steps">${list.map(([n, done], i) => `<span class="${done ? "done" : i === cur ? "cur" : ""}">${i + 1} ${n}${done ? " \u2713" : ""}</span>`).join("")}</div>`;
+  };
   const render = () => {
     const { pc, w, a, preview, showDmg, allowed, dmgNotation } = calc();
     shownDmg = showDmg;
+    document.getElementById("dot")?.classList.toggle("on", gmUp());
     if (!pc) {
       root.innerHTML = '<div class="sub">No player characters are linked yet. The GM links tokens in the tracker.</div>';
       return;
@@ -5757,10 +5790,40 @@ function startPlayerPanel(root) {
     const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
     const mm = martialMoves().find((r) => r.id === moveId) ?? martialMoves()[0];
     if (action === "martial" && mm && moveId !== mm.id) moveId = mm.id;
+    const rp = parseRollInput(roll), dp = parseDamageInput(dmg, dmgNotation);
+    const rpd = rp?.dice ? rp : rp && !rollTyped && rp.total >= 1 && rp.total <= 10 ? { dice: [rp.total], total: rp.total, kind: null } : null;
+    const rollOk = !ROLLS[action] || !!rp, dmgOk = !showDmg || dmg.trim() === "" || !!dp;
+    const picker = mine.length > 1 ? `<div class="label">${needPick ? "Who is acting next?" : "Acting as"}</div><div class="chips">${mine.map((p, i) => `<button type="button" data-pc="${i}" class="pcchip ${!needPick && i === pcIdx ? "sel" : ""}">${!needPick && i === pcIdx ? "\u25CF " : ""}${esc(p.name)}${p.own ? " (you)" : ""}</button>`).join("")}</div>` : "";
+    const act = (id) => {
+      const x = ACTIONS[id];
+      if (!x) return "";
+      const ok = actionAllowed(id, ctxFor(pc, id === action ? w : pc.weapons?.[0])).ok;
+      return !ok && id !== action ? "" : `<button type="button" data-act="${id}" class="actbtn ${id === action ? "action" : ""}">${esc(x.label)}${x.cost === "move" ? " \xB7 Move" : x.cost === "free" ? " \xB7 free" : ""}</button>`;
+    };
+    const inQuick = QUICK.includes(action);
+    const banner = phase === "confirmed" ? `<div class="state ok">CONFIRMED \u2713 ${esc(phaseText)}</div>` : phase === "rejected" ? `<div class="state bad">REJECTED \xB7 ${esc(phaseText)}</div>` : "";
+    if (needPick) {
+      root.innerHTML = banner + picker + '<div class="sub">Pick your character to start your next action.</div>';
+      bindPick();
+      return;
+    }
+    const lockedUI = phase === "sending" || phase === "delivered";
+    const resultBanner = phase === "confirmed" ? `<div class="state ok">CONFIRMED \u2713 ${esc(phaseText)}</div>` : phase === "rejected" ? `<div class="state bad">REJECTED \xB7 ${esc(phaseText)}</div>` : phase === "timeout" ? `<div class="state bad">NOT DELIVERED \xB7 ${esc(phaseText)}</div>` : phase === "cancelled" ? `<div class="state">CANCELLED HERE \xB7 ${esc(phaseText)}</div>` : "";
     root.innerHTML = `
-      ${mine.length > 1 ? `<div class="label">Acting as</div><div class="chips">${mine.map((p, i) => `<button type="button" data-pc="${i}" class="${i === pcIdx ? "action" : ""}">${esc(p.name)}${p.own ? " (you)" : ""}</button>`).join("")}</div>` : `<div class="label">${esc(pc.name)}</div>`}
-      <div class="label">Action</div>
-      <select id="act" aria-label="Action">${Object.entries(ACTIONS).map(([id, x]) => opt(id, `${x.label}${x.cost === "move" ? " (Move)" : x.cost === "free" ? " (free)" : ""}`, id === action)).join("")}${opt("other", "Something else\u2026", action === "other")}</select>
+      <div class="who"><b>${esc(pc.name)}</b>${pc.wound ? `<span class="woundtag">${esc(pc.wound[0].toUpperCase() + pc.wound.slice(1))} wounded</span>` : ""}${pc.grappling ? '<span class="woundtag">Grappling</span>' : ""}</div>
+      ${picker}
+      ${resultBanner}
+      ${steps(needT, rollOk, dmgOk)}
+      <div class="quick">${QUICK.map((id) => `<button type="button" data-act="${id}" class="actbtn ${id === action ? "action" : ""}">${esc(ACTIONS[id].label.toUpperCase())}${id === "aimed" ? " \u22128" : ""}</button>`).join("")}</div>
+      <button type="button" id="more" class="morebtn ${inQuick ? "" : "sel"}">${inQuick ? "More actions" : esc(ACTIONS[action]?.label ?? "Something else")} ${moreOpen ? "\u25B4" : "\u25BE"}<small>Move \xB7 Free \xB7 Grapple \xB7 Medical</small></button>
+      ${moreOpen ? `<div class="morepanel">
+        <label class="crit"><input type="checkbox" id="prone" ${prone ? "checked" : ""}> I am Prone</label>
+        <label class="crit"><input type="checkbox" id="moved" ${moved ? "checked" : ""}> I already moved this Turn</label>
+        ${GROUPS.map(([g, ids]) => {
+      const btns = ids.map(act).join("");
+      return btns ? `<div class="label">${g}</div><div class="grid">${btns}</div>` : "";
+    }).join("")}
+        <div class="grid"><button type="button" data-act="other" class="actbtn ${action === "other" ? "action" : ""}">Something else\u2026</button></div></div>` : ""}
       ${!allowed.ok ? `<div class="sub warn">${esc(allowed.reason)}</div>` : ""}
       ${a && a.src ? `<div class="sub">${esc(a.src)}${AUTO.includes(action) ? "" : " \xB7 the GM applies the result"}</div>` : ""}
       ${needsWeapon(action) ? `<select id="weapon" aria-label="Weapon">${pc.weapons.map((x, i) => opt(i, `${x.name} \xB7 ${x.dmg}${x.ammo ? " \xB7 " + x.ammo : ""}`, i === wIdx)).join("")}</select>` : ""}
@@ -5768,38 +5831,39 @@ function startPlayerPanel(root) {
       ${action === "hold" ? `<select id="inner" aria-label="Held action">${Object.entries(ACTIONS).filter(([id]) => canHold(id) && id !== "hold").map(([id, x]) => opt(id, x.label, id === inner)).join("")}</select>` : ""}
       ${action === "martial" ? martialMoves().length ? `<select id="move" aria-label="Move">${martialMoves().map((r) => opt(r.id, `${r.label} \xB7 DV ${r.cells[0]}`, r.id === moveId)).join("")}</select>
         <div class="sub">${esc(mm?.cells?.[1] ?? "")}</div><div class="sub">${esc(mm?.cells?.[2] ?? "")}</div>` : '<div class="sub">The martial arts list comes from your GM. Open the rules panel once to load it.</div>' : ""}
-      ${action === "run" ? `<label class="crit"><input type="checkbox" id="moved" ${moved ? "checked" : ""}> I already took a Move Action this Turn</label>` : ""}
-      ${action === "getUp" ? `<label class="crit"><input type="checkbox" id="prone" ${prone ? "checked" : ""}> I am Prone</label>` : ""}
-      ${needT ? `<div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>` : ""}
-      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}">
-          <button type="button" id="rollbtn">Roll d10</button></div><div class="sub dice" id="rolldetail">${esc(rollDetail())}</div>` : ""}
-      ${preview ? `<div class="sub" id="preview">${esc(preview)}</div>` : '<div class="sub" id="preview"></div>'}
-      ${showDmg ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage">
-          <button type="button" id="dmgbtn">Roll ${esc(dmgNotation ?? "")}</button></div><div class="sub dice" id="dmgdetail">${esc(dmgDetail())}</div>
-          ${parseDamageInput(dmg, dmgNotation)?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
+      ${needT ? `<div class="sub tgt">${target ? `Target: <b>${esc(target.name)}</b>${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>` : ""}
+      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}" ${lockedUI ? "disabled" : ""}>
+          <button type="button" id="rollbtn" ${lockedUI ? "disabled" : ""}>Roll d10</button></div><div id="rolldetail">${rpd ? chipHtml(rpd, false) : `<div class="sub dice">${esc(rollDetail())}</div>`}${rp && rollTyped ? '<span class="tagc typed">typed \u270E</span>' : ""}</div>` : ""}
+      ${preview ? `<div class="preview ${/HIT/.test(preview) ? "hit" : /MISS/.test(preview) ? "miss" : ""}" id="preview">${esc(preview)}</div>` : '<div id="preview"></div>'}
+      ${showDmg ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage" ${lockedUI ? "disabled" : ""}>
+          <button type="button" id="dmgbtn" ${lockedUI ? "disabled" : ""}>Roll ${esc(dmgNotation ?? "")}</button></div><div id="dmgdetail">${dp?.dice ? chipHtml({ dice: dp.dice, total: dp.total }, true) + (dp.crit ? '<span class="tagc hot">critical: two or more 6s</span>' : "") : `<div class="sub dice">${esc(dmgDetail())}</div>`}</div>
+          ${dp?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
       ${["other", "hold", "shell", "grenade", "throwObject"].includes(action) ? `<input id="note" type="text" maxlength="150" placeholder="${action === "other" ? "What are you doing?" : "Anything the GM should know (optional)"}" value="${esc(note)}">` : ""}
       <div class="sub ${gmUp() ? "" : "warn"}" id="gmstate">${gmUp() ? "GM tracker connected." : "The GM's tracker is not connected. You cannot send until it is."}</div>
-      <button type="button" id="send" class="action wide" ${allowed.ok && gmUp() && !pending ? "" : "disabled"}>${pending ? "Waiting for the GM\u2026" : "Send to GM"}</button>
+      ${phase === "sending" ? '<button type="button" class="state wide" disabled>SENDING\u2026</button>' : phase === "delivered" ? '<button type="button" class="state ok wide" disabled>DELIVERED \u2713 \xB7 WAITING FOR THE GM</button>' : `<button type="button" id="send" class="action wide" ${allowed.ok && gmUp() ? "" : "disabled"}>${phase === "timeout" || phase === "rejected" ? "Send again" : "Send to GM"}</button>`}
+      ${lockedUI ? '<div class="sub lockrow"><span>Send is locked until the GM answers</span><button type="button" id="cancel" class="linkbtn">Cancel</button></div>' : ""}
       ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
       <div class="sub" id="pstatus">${esc(status)}</div>`;
     const $ = (id) => root.querySelector("#" + id);
-    root.querySelectorAll("[data-pc]").forEach((b) => {
+    bindPick();
+    root.querySelectorAll("[data-act]").forEach((b) => {
       b.onclick = () => {
-        pcIdx = +b.dataset.pc;
-        curId = mine[pcIdx]?.itemId;
-        wIdx = 0;
+        action = b.dataset.act;
         status = "";
         roll = "";
         dmg = "";
-        refreshTarget();
+        wIdx = 0;
+        rollTyped = false;
+        if (!QUICK.includes(action)) moreOpen = false;
+        if (phase !== "sending" && phase !== "delivered") {
+          phase = "compose";
+          phaseText = "";
+        }
+        render();
       };
     });
-    $("act").onchange = (e) => {
-      action = e.target.value;
-      status = "";
-      roll = "";
-      dmg = "";
-      wIdx = 0;
+    if ($("more")) $("more").onclick = () => {
+      moreOpen = !moreOpen;
       render();
     };
     if ($("weapon")) $("weapon").onchange = (e) => {
@@ -5827,6 +5891,7 @@ function startPlayerPanel(root) {
     };
     if ($("roll")) $("roll").oninput = (e) => {
       roll = e.target.value;
+      rollTyped = true;
       const c = calc();
       if (c.showDmg !== shownDmg) {
         render();
@@ -5834,12 +5899,13 @@ function startPlayerPanel(root) {
         r?.focus();
       } else {
         $("preview").textContent = c.preview;
-        $("rolldetail").textContent = rollDetail();
+        $("rolldetail").innerHTML = parseRollInput(roll)?.dice ? chipHtml(parseRollInput(roll), false) + '<span class="tagc typed">typed \u270E</span>' : `<div class="sub dice">${esc(rollDetail())}</div>` + (parseRollInput(roll) ? '<span class="tagc typed">typed \u270E</span>' : "");
       }
     };
     if ($("rollbtn")) $("rollbtn").onclick = () => {
       const r = rollD10Detailed();
       roll = r.dice.join(" ");
+      rollTyped = false;
       render();
     };
     if ($("dmg")) $("dmg").oninput = (e) => {
@@ -5848,7 +5914,7 @@ function startPlayerPanel(root) {
       if (had !== !!parseDamageInput(dmg, dmgNotation)?.dice) {
         render();
         root.querySelector("#dmg")?.focus();
-      } else $("dmgdetail").textContent = dmgDetail();
+      } else $("dmgdetail").innerHTML = `<div class="sub dice">${esc(dmgDetail())}</div>`;
     };
     if ($("dmgbtn")) $("dmgbtn").onclick = () => {
       const r = rollNotation(dmgNotation);
@@ -5864,15 +5930,36 @@ function startPlayerPanel(root) {
     if ($("note")) $("note").oninput = (e) => {
       note = e.target.value;
     };
-    $("send").onclick = send;
+    if ($("send")) $("send").onclick = send;
+    if ($("cancel")) $("cancel").onclick = () => {
+      lock();
+      phase = "cancelled";
+      phaseText = "The GM may still see it.";
+      render();
+    };
     if ($("pin")) $("pin").onclick = () => openCard(mine[pcIdx]?.itemId ?? "");
   };
+  function bindPick() {
+    root.querySelectorAll("[data-pc]").forEach((b) => {
+      b.onclick = () => {
+        pcIdx = +b.dataset.pc;
+        curId = mine[pcIdx]?.itemId;
+        needPick = false;
+        wIdx = 0;
+        status = "";
+        roll = "";
+        dmg = "";
+        refreshTarget();
+      };
+    });
+  }
   const send = async () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
     if (!pc) return;
     if (!calc().allowed.ok || !gmUp() || pending) return;
     const declId = `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const msg = { declId, action, fromItemId: pc.itemId };
+    if (rollTyped && ROLLS[action]) msg.typed = true;
     if (action === "other") {
       if (!note.trim()) {
         status = "Say what you are doing.";
@@ -5925,12 +6012,16 @@ function startPlayerPanel(root) {
     crit = false;
     note = "";
     pending = declId;
-    status = "Sent. Waiting for delivery\u2026";
+    phase = "sending";
+    phaseText = "";
+    status = "";
+    rollTyped = false;
     clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => {
       if (pending === declId && !delivered.has(declId)) {
         lock();
-        status = "No answer from the GM's tracker. Your action was not delivered; try again.";
+        phase = "timeout";
+        phaseText = "The GM's tracker did not answer. Try again.";
         render();
       }
     }, 6e3);
@@ -5979,18 +6070,26 @@ function startPlayerPanel(root) {
     lib_default.broadcast.onMessage(RESULT_CHANNEL, async (ev) => {
       const d = ev.data;
       if (!d || !sent.has(d.declId) || d.playerId !== (me ?? await lib_default.player.getId())) return;
-      status = String(d.text ?? "").slice(0, 600);
+      const text = String(d.text ?? "").slice(0, 600);
       if (d.stage === "delivered") {
         delivered.add(d.declId);
+        phase = "delivered";
+        phaseText = "";
         clearTimeout(pendingTimer);
         pendingTimer = setTimeout(() => {
           if (pending === d.declId) {
             lock();
-            status = "The GM has not confirmed yet. You can send again if you need to.";
+            phase = "timeout";
+            phaseText = "The GM has not confirmed yet. You can send again.";
             render();
           }
         }, 9e4);
-      } else if (pending === d.declId) lock();
+      } else {
+        if (pending === d.declId) lock();
+        phase = d.outcome === "confirmed" ? "confirmed" : "rejected";
+        phaseText = text;
+        if (ownCount() > 1 && (phase === "confirmed" || phase === "rejected")) needPick = true;
+      }
       render();
     });
     lib_default.broadcast.onMessage(BEAT_CHANNEL, () => {
@@ -6024,6 +6123,11 @@ var flipBtn = document.getElementById("flip");
 var cardItem = new URLSearchParams(location.search).get("item");
 closeBtn.onclick = () => closeCard();
 if (cardItem !== null) {
+  const col = document.getElementById("collapse");
+  col.hidden = false;
+  col.onclick = async () => {
+    col.textContent = await toggleCollapse() ? "\u2304" : "\u2303";
+  };
   flipBtn.hidden = false;
   flipBtn.onclick = () => {
     flipCardSide();

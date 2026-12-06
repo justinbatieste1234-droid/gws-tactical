@@ -72,3 +72,35 @@ button.wide{width:100%}
 .warn{color:var(--amber)}
 #send[disabled]{opacity:.45}
 .dice{font-family:var(--mono);color:var(--cyan)}
+
+/* ── Player card, batch A: steps, quick actions, die chips, send states ── */
+.who{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.who b{font:700 14px var(--mono);letter-spacing:.04em}
+.woundtag{font:700 12px var(--mono);color:var(--amber);border:1px solid var(--amber);border-radius:4px;padding:1px 6px}
+.steps{display:flex;gap:12px;flex-wrap:wrap;font:700 12px var(--mono);color:var(--dim)}
+.steps .done{color:var(--green)}
+.steps .cur{color:var(--cyan);border-bottom:2px solid var(--cyan)}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.quick button,.actbtn{min-height:44px}
+.pcchip.sel{border-color:var(--green);color:var(--green)}
+.morebtn{width:100%;display:flex;justify-content:space-between;align-items:center;min-height:44px;text-align:left}
+.morebtn small{font:500 12px var(--mono);color:var(--dim)}
+.morebtn.sel{border-color:var(--magenta)}
+.morepanel{border:1px solid var(--border);border-radius:6px;padding:8px;background:var(--card2)}
+.chiprow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:32px;padding:4px 8px;border:1px solid var(--cyan);border-radius:4px;color:var(--cyan);font:700 14px var(--mono)}
+.chip.hot{border-color:var(--amber);color:var(--amber)}
+.op{font:600 13px var(--mono);color:var(--dim)}
+.tagc{font:600 12px var(--mono);color:var(--dim);margin-left:4px}
+.tagc.hot{color:var(--amber)}
+.tagc.typed{color:var(--amber)}
+.preview{font:600 13px var(--mono);padding:6px 8px;border-radius:4px;background:rgba(138,138,160,.1)}
+.preview.hit{color:var(--green);background:rgba(0,255,159,.08)}
+.preview.miss{color:var(--danger);background:rgba(255,59,59,.08)}
+.tgt b{color:var(--cyan)}
+.state{display:block;text-align:center;font:700 13px var(--mono);letter-spacing:.04em;padding:12px;border:1px solid var(--border);border-radius:6px;color:var(--dim)}
+.state.ok{color:var(--green);border-color:var(--green);background:rgba(0,255,159,.1)}
+.state.bad{color:var(--danger);border-color:var(--danger);background:rgba(255,59,59,.08)}
+button.state.wide{min-height:52px}
+.lockrow{display:flex;justify-content:space-between;align-items:center}
+.linkbtn{background:transparent;border:0;color:var(--amber);text-decoration:underline;min-height:44px}

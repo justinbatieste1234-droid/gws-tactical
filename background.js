@@ -4216,6 +4216,7 @@ function cleanDeclaration(d) {
     out.dmgTotal = d.dmgTotal;
   }
   if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  if (d.typed === true) out.typed = true;
   const diceOk = (v, hi, max) => Array.isArray(v) && v.length >= 1 && v.length <= max && v.every((n) => Number.isInteger(n) && n >= 1 && n <= hi);
   if (d.rollDice !== void 0 && diceOk(d.rollDice, 10, 12)) out.rollDice = d.rollDice;
   if (d.dmgDice !== void 0 && diceOk(d.dmgDice, 100, 20)) out.dmgDice = d.dmgDice;
@@ -5695,7 +5696,7 @@ function startAttacks(bridge) {
         };
         if (d.action === "other") msg.note = d.note;
         else {
-          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
+          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
             const dpi = await lib_default.scene.grid.getDpi();
@@ -5718,7 +5719,7 @@ function startAttacks(bridge) {
         return true;
       }
       if (msg?.type === "declared-result") {
-        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text }, { destination: "REMOTE" }).catch(() => {
+        lib_default.broadcast.sendMessage(RESULT_CHANNEL, { declId: msg.declId, playerId: msg.playerId, text: msg.text, ...msg.outcome ? { outcome: msg.outcome } : {} }, { destination: "REMOTE" }).catch(() => {
         });
         return true;
       }
