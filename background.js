@@ -4923,8 +4923,34 @@ function startHpBars() {
   });
 }
 
+// owlbear-extension/src/playerMenu.js
+function startPlayerMenu() {
+  lib_default.onReady(async () => {
+    if (await lib_default.player.getRole() !== "PLAYER") return;
+    await lib_default.contextMenu.create({
+      id: "com.codelock.gm/player-attack",
+      icons: [{
+        icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-enemy.svg",
+        label: "GWS: Attack / act\u2026",
+        filter: { every: [{ key: "layer", value: "CHARACTER" }], max: 1, roles: ["PLAYER"] }
+      }],
+      onClick: async (context) => {
+        const item = context.items[0];
+        await lib_default.popover.open({
+          id: "com.codelock.gm/player-card",
+          url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(item.id)}`,
+          width: 480,
+          height: 560,
+          disableClickAway: true
+        });
+      }
+    });
+  });
+}
+
 // owlbear-extension/src/background.js
 startClient("background");
 startOverlay();
 startHpBars();
 startFx();
+startPlayerMenu();

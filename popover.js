@@ -5030,6 +5030,9 @@ function startPlayerPanel(root) {
     const items = await lib_default.scene.items.getItems(pcs.map((p) => p.itemId));
     const ownIds = new Set(items.filter((i) => i.createdUserId === me).map((i) => i.id));
     mine = pcs.filter((p) => p.playerId ? p.playerId === me : ownIds.has(p.itemId));
+    const want = new URLSearchParams(location.search).get("item");
+    const at = want ? mine.findIndex((p) => p.itemId === want) : -1;
+    if (at >= 0) pcIdx = at;
     if (pcIdx >= mine.length) pcIdx = 0;
     await refreshTarget();
   }
