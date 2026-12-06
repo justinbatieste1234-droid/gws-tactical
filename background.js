@@ -4946,7 +4946,7 @@ function startPlayerMenu() {
         await lib_default.popover.open({
           id: "com.codelock.gm/player-card",
           url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(item.id)}`,
-          width: 480,
+          width: Math.min(480, screen.availWidth || 480),
           height: 560,
           disableClickAway: true
         });

@@ -53,3 +53,13 @@ input[type=search]{width:100%}
 @media (pointer:coarse){.tipbtn{min-height:44px;width:44px}}
 .tipbox{background:var(--card2);border:1px solid var(--cyan);border-radius:6px;padding:8px;margin-top:6px;font:500 12px/1.4 var(--mono)}
 .tipbox small{color:var(--dim)}
+
+/* Player card: one column that fits a 320px phone, with room between rows. */
+#player{display:flex;flex-direction:column;gap:8px}
+#player .sub{margin:0}
+#player .tabs button{flex:1 1 0}
+.prow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
+.prow input{width:100%;min-width:0}
+label.crit{display:flex;align-items:center;gap:10px;min-height:44px;font:500 13px var(--mono);color:var(--text)}
+button.wide{width:100%}
+#rules{margin-top:12px}

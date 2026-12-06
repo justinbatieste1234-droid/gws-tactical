@@ -4906,6 +4906,7 @@ function startPlayerPanel(root) {
   let action = "attack", pcIdx = 0, wIdx = 0, target = null, meters = null;
   let roll = "", dmg = "", crit = false, note = "", status = "";
   const sent = /* @__PURE__ */ new Set();
+  const pinned = new URLSearchParams(location.search).has("item");
   const calc = () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
     const dv = w && !w.melee && meters != null ? dvFromPayload(payload, w.typeId, meters) : null;
@@ -4927,18 +4928,19 @@ function startPlayerPanel(root) {
     const btn = (id, label) => `<button type="button" data-act="${id}" class="${action === id ? "action" : ""}">${label}</button>`;
     root.innerHTML = `
       ${mine.length > 1 ? `<select id="pc">${mine.map((p, i) => `<option value="${i}" ${i === pcIdx ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : `<div class="label">${esc(pc.name)}</div>`}
-      <div class="grid">${btn("attack", "Attack")}${btn("reload", "Reload")}${btn("other", "Other")}</div>
+      <div class="grid tabs">${btn("attack", "Attack")}${btn("reload", "Reload")}${btn("other", "Other")}</div>
       ${action !== "other" ? `<select id="weapon">${pc.weapons.map((x, i) => `<option value="${i}" ${i === wIdx ? "selected" : ""}>${esc(x.name)} \xB7 ${esc(x.dmg)}${x.ammo ? " \xB7 " + esc(x.ammo) : ""}</option>`).join("")}</select>` : ""}
       ${action === "attack" ? `
         <div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>
-        <div class="grid"><input id="roll" type="number" inputmode="numeric" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
+        <div class="prow"><input id="roll" type="number" inputmode="numeric" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
           <button type="button" id="rollbtn">Roll d10</button></div>
         <div class="sub" id="preview">${esc(preview)}</div>
-        ${showDmg ? `<div class="grid"><input id="dmg" type="number" inputmode="numeric" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
+        ${showDmg ? `<div class="prow"><input id="dmg" type="number" inputmode="numeric" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
           <button type="button" id="dmgbtn">Roll ${esc(w.dmg)}</button></div>
-          <label><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}` : ""}
+          <label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}` : ""}
       ${action === "other" ? `<input id="note" type="text" maxlength="200" placeholder="What are you doing?" value="${esc(note)}">` : ""}
-      <button type="button" id="send" class="action">Send to GM</button>
+      <button type="button" id="send" class="action wide">Send to GM</button>
+      ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
       <div class="sub" id="pstatus">${esc(status)}</div>`;
     const $ = (id) => root.querySelector("#" + id);
     root.querySelectorAll("[data-act]").forEach((b) => {
@@ -4988,6 +4990,13 @@ function startPlayerPanel(root) {
       note = e.target.value;
     };
     $("send").onclick = send;
+    if ($("pin")) $("pin").onclick = () => lib_default.popover.open({
+      id: "com.codelock.gm/player-card",
+      url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(mine[pcIdx]?.itemId ?? "")}`,
+      width: Math.min(480, screen.availWidth || 480),
+      height: 560,
+      disableClickAway: true
+    });
   };
   const send = async () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
