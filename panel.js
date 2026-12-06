@@ -184,6 +184,15 @@ if (!bridge || !itemId) {
     $("sub").textContent = (wid ? `${ws} wounded \xB7 ` : "") + (msg.conditions.length ? `${msg.conditions.length} condition${msg.conditions.length > 1 ? "s" : ""}` : "no conditions");
     $("dot").classList.add("on");
     for (const [id, b] of Object.entries(condBtns)) b.classList.toggle("on", msg.conditions.includes(id));
+    const list = (el, rows) => {
+      el.replaceChildren(...(rows.length ? rows : ["none"]).map((t) => {
+        const d = document.createElement("div");
+        d.textContent = t;
+        return d;
+      }));
+    };
+    list($("weapons"), (msg.weapons ?? []).map((w) => `${w.name}${w.dmg ? ` \xB7 ${w.dmg}` : ""}${w.ammo ? ` \xB7 ${w.ammo}` : ""}`));
+    list($("gear"), msg.gear ?? []);
     $("acted").textContent = msg.actionDone ? "Acted \u2713 (click to undo)" : "Mark acted";
   });
   bridge.send({ type: "hello", role: "popover" });

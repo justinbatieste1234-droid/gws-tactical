@@ -3481,6 +3481,68 @@ var GenericItemBuilder = class {
   }
 };
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/CurveBuilder.js
+var CurveBuilder = class extends GenericItemBuilder {
+  constructor(player) {
+    super(player);
+    this._points = [];
+    this._style = {
+      fillColor: "black",
+      fillOpacity: 1,
+      strokeColor: "white",
+      strokeOpacity: 1,
+      strokeWidth: 5,
+      strokeDash: [],
+      tension: 0.5
+    };
+    this._item.name = "Curve";
+    this._item.layer = "DRAWING";
+  }
+  points(points) {
+    this._points = points;
+    return this.self();
+  }
+  style(style) {
+    this._style = style;
+    return this.self();
+  }
+  fillColor(fillColor) {
+    this._style.fillColor = fillColor;
+    return this.self();
+  }
+  fillOpacity(fillOpacity) {
+    this._style.fillOpacity = fillOpacity;
+    return this.self();
+  }
+  strokeColor(strokeColor) {
+    this._style.strokeColor = strokeColor;
+    return this.self();
+  }
+  strokeOpacity(strokeOpacity) {
+    this._style.strokeOpacity = strokeOpacity;
+    return this.self();
+  }
+  strokeWidth(strokeWidth) {
+    this._style.strokeWidth = strokeWidth;
+    return this.self();
+  }
+  strokeDash(strokeDash) {
+    this._style.strokeDash = strokeDash;
+    return this.self();
+  }
+  tension(tension) {
+    this._style.tension = tension;
+    return this.self();
+  }
+  closed(closed) {
+    this._style.closed = closed;
+    return this.self();
+  }
+  build() {
+    return Object.assign(Object.assign({}, this._item), { type: "CURVE", points: this._points, style: this._style });
+  }
+};
+
 // node_modules/@owlbear-rodeo/sdk/lib/builders/ImageBuilder.js
 var ImageBuilder = class extends GenericItemBuilder {
   constructor(player, image, grid) {
@@ -3957,6 +4019,9 @@ var OBR = {
   /** True if the current site is embedded in an instance of Owlbear Rodeo */
   isAvailable: Boolean(details.origin)
 };
+function buildCurve() {
+  return new CurveBuilder(playerApi);
+}
 function buildImage(image, grid) {
   return new ImageBuilder(playerApi, image, grid);
 }
@@ -4068,12 +4133,12 @@ var THEME = {
 // owlbear-extension/src/placement.js
 var FILL = { enemy: THEME.danger, player: THEME.green };
 var BODY = "#12121a";
-function planGrid(count, centre, dpi, perRow = 5) {
+function planGrid(count, centre2, dpi, perRow = 5) {
   const cols = Math.min(Math.max(1, perRow), Math.max(1, count));
   const rows = Math.ceil(count / cols);
   const snap = (v) => Math.floor(v / dpi) * dpi + dpi / 2;
-  const x0 = snap(centre.x) - Math.floor(cols / 2) * 2 * dpi;
-  const y0 = snap(centre.y) - Math.floor(rows / 2) * 2 * dpi;
+  const x0 = snap(centre2.x) - Math.floor(cols / 2) * 2 * dpi;
+  const y0 = snap(centre2.y) - Math.floor(rows / 2) * 2 * dpi;
   return Array.from({ length: count }, (_, i) => ({
     x: x0 + i % cols * 2 * dpi,
     y: y0 + Math.floor(i / cols) * 2 * dpi
@@ -4084,8 +4149,8 @@ function validImage(im) {
   if (!Number.isInteger(im.width) || !Number.isInteger(im.height) || im.width < 1 || im.height < 1) return null;
   return { url: im.url, mime: typeof im.mime === "string" ? im.mime : "image/png", width: im.width, height: im.height };
 }
-function planTokens(rows, centre, dpi) {
-  const pos = planGrid(rows.length, centre, dpi);
+function planTokens(rows, centre2, dpi) {
+  const pos = planGrid(rows.length, centre2, dpi);
   return rows.map((r, i) => ({
     combatantId: r.combatantId,
     name: String(r.name ?? "Unknown").slice(0, 60),
@@ -4154,147 +4219,6 @@ function startRulesShare() {
     payload = p;
     if (lib_default.isReady) push();
   } };
-}
-
-// owlbear-extension/src/client.js
-var sdkFacade = {
-  getRole: () => lib_default.player.getRole(),
-  sceneReady: () => lib_default.scene.isReady(),
-  getSelection: () => lib_default.player.getSelection(),
-  getItems: (ids) => lib_default.scene.items.getItems(ids),
-  setHp: (ids, hp, extra = {}) => lib_default.scene.items.updateItems(ids, (drafts) => {
-    for (const d of drafts) {
-      const prev = d.metadata[HP_KEY] ?? {};
-      d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
-      if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
-    }
-  }),
-  // Plain discs for now: one grid cell, named, carrying HP metadata. They sit
-  // on the CHARACTER layer so the Generate / Edit menu entries apply to them.
-  placeTokens: async (rows) => {
-    const [dpi, vp] = await Promise.all([lib_default.scene.grid.getDpi(), Promise.all([
-      lib_default.viewport.getPosition(),
-      lib_default.viewport.getScale(),
-      lib_default.viewport.getWidth(),
-      lib_default.viewport.getHeight()
-    ])]);
-    const [pos, scale, w, h] = vp;
-    const centre = { x: (w / 2 - pos.x) / scale, y: (h / 2 - pos.y) / scale };
-    const specs = planTokens(rows, centre, dpi);
-    const items = specs.map((sp) => sp.image ? buildImage(
-      { url: sp.image.url, mime: sp.image.mime, width: sp.image.width, height: sp.image.height },
-      { dpi: sp.image.width, offset: { x: sp.image.width / 2, y: sp.image.height / 2 } }
-    ).position(sp.position).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build() : buildShape().shapeType("CIRCLE").width(sp.size).height(sp.size).position({ x: sp.position.x - sp.size / 2, y: sp.position.y - sp.size / 2 }).fillColor(sp.fill).fillOpacity(0.92).strokeColor(sp.ring).strokeWidth(6).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build());
-    const labels = items.map((it, i) => buildLabel().plainText(specs[i].name).fontSize(16).padding(4).position({ x: specs[i].position.x, y: specs[i].position.y + specs[i].size * 0.6 }).attachedTo(it.id).layer("TEXT").disableHit(true).build());
-    await lib_default.scene.items.addItems([...items, ...labels]);
-    return items.map((it, i) => ({ combatantId: specs[i].combatantId, itemId: it.id }));
-  }
-};
-function startClient(role, onStatus = () => {
-}) {
-  const bridge = window.codeLockBridge;
-  if (!bridge) {
-    onStatus("no-bridge");
-    return;
-  }
-  lib_default.onReady(async () => {
-    const { handle } = createHandlers(sdkFacade);
-    const rules = role === "background" ? startRulesShare() : null;
-    bridge.onMessage(async (msg) => {
-      if (msg?.type === "set-rules-tables") {
-        rules?.set(msg.payload);
-        return;
-      }
-      const reply = await handle(msg);
-      if (reply) bridge.send(reply);
-    });
-    let lastSelection = "";
-    lib_default.player.onChange(async (player) => {
-      const ids = player.selection ?? [];
-      const key = ids.join(",");
-      if (key === lastSelection) return;
-      lastSelection = key;
-      const reply = await handle({ type: "read-selection" });
-      bridge.send(reply.type === "selection" ? reply : { type: "selection", items: [] });
-    });
-    const filter = createChangeFilter();
-    const watchScene = () => lib_default.scene.items.onChange((items) => {
-      const event = filter(items);
-      if (event) bridge.send(event);
-    });
-    let unwatch = await lib_default.scene.isReady() ? watchScene() : null;
-    lib_default.scene.onReadyChange((ready) => {
-      if (unwatch) {
-        unwatch();
-        unwatch = null;
-      }
-      if (ready) unwatch = watchScene();
-    });
-    if (role === "background") {
-      lib_default.contextMenu.create({
-        id: "com.codelock.gm/mark-recurring",
-        icons: [{
-          icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
-          label: "GWS: Mark as recurring character",
-          filter: { every: [{ key: "layer", value: "CHARACTER" }], permissions: ["UPDATE"], roles: ["GM"] }
-        }],
-        onClick: (context) => {
-          bridge.send({ type: "mark-recurring", items: context.items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
-        }
-      });
-      lib_default.contextMenu.create({
-        id: "com.codelock.gm/edit",
-        icons: [{
-          icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
-          label: "GWS: Edit combatant",
-          filter: { every: [{ key: "layer", value: "CHARACTER" }], max: 1, permissions: ["UPDATE"], roles: ["GM"] }
-        }],
-        onClick: (context) => {
-          const item = context.items[0];
-          lib_default.popover.open({
-            id: "com.codelock.gm/edit-panel",
-            url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(item.id)}`,
-            width: 300,
-            height: 400,
-            anchorElementId: item.id
-          });
-        }
-      });
-      for (const [id, label2, ally] of [
-        ["generate-enemy", "GWS: Generate enemy", false],
-        ["generate-ally", "GWS: Generate ally", true]
-      ]) {
-        lib_default.contextMenu.create({
-          id: `com.codelock.gm/${id}`,
-          icons: [{
-            icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
-            label: label2,
-            filter: { every: [{ key: "layer", value: "CHARACTER" }], permissions: ["UPDATE"], roles: ["GM"] }
-          }],
-          onClick: (context) => {
-            const items = context.items.map((i) => ({ id: i.id, name: i.name ?? "" }));
-            bridge.send({ type: "generate-request", ally, items });
-          }
-        });
-      }
-    }
-    if (role === "background") {
-      const announceScene = async () => {
-        if (!await lib_default.scene.isReady()) return;
-        const gm = await lib_default.player.getRole() === "GM";
-        const { id, stamp } = ensureSceneRecord(await lib_default.scene.getMetadata(), () => `scn_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
-        if (stamp && gm) await lib_default.scene.setMetadata(stamp);
-        else if (stamp) return;
-        bridge.send({ type: "scene", sceneId: id });
-      };
-      lib_default.scene.onReadyChange((ready) => {
-        if (ready) announceScene();
-      });
-      announceScene();
-    }
-    bridge.send({ type: "hello", role });
-    onStatus("bridge");
-  });
 }
 
 // owlbear-extension/src/rules/scale.js
@@ -4404,6 +4328,293 @@ function startOverlay() {
   });
 }
 
+// owlbear-extension/src/toolbar.js
+var TOOL = "com.codelock.gm/tool";
+var MODES = [
+  ["range", "Range readout (shift-click two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
+  ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
+  ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
+  ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"]
+];
+var GM = { roles: ["GM"] };
+var setMode = (mode) => {
+  localStorage.setItem(MODE_KEY, mode);
+  window.dispatchEvent(new Event("storage"));
+};
+var selectOnClick = async (_ctx, ev) => {
+  if (!ev.target) return;
+  await lib_default.player.select([ev.target.id], !ev.shiftKey);
+};
+function startToolbar(bridge) {
+  lib_default.onReady(async () => {
+    if (await lib_default.player.getRole() !== "GM") return;
+    await lib_default.tool.create({
+      id: TOOL,
+      icons: [{ icon: "https://justinbatieste1234-droid.github.io/gws-tactical/tool-tool.svg", label: "GWS Tactical", filter: GM }]
+    });
+    for (const [id, label2, icon] of MODES) {
+      await lib_default.tool.createMode({
+        id: `com.codelock.gm/mode-${id}`,
+        icons: [{ icon, label: label2, filter: { ...GM, activeTools: [TOOL] } }],
+        onToolClick: selectOnClick,
+        onActivate: () => setMode(id),
+        onDeactivate: () => setMode("off")
+      });
+    }
+    if (!bridge) return;
+    for (const [id, label2, ally, icon] of [
+      ["gen-enemy", "Generate enemy from selection", false, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-enemy.svg"],
+      ["gen-ally", "Generate ally from selection", true, "https://justinbatieste1234-droid.github.io/gws-tactical/tool-ally.svg"]
+    ]) {
+      await lib_default.tool.createAction({
+        id: `com.codelock.gm/${id}`,
+        icons: [{ icon, label: label2, filter: { ...GM, activeTools: [TOOL] } }],
+        onClick: async () => {
+          const ids = await lib_default.player.getSelection() ?? [];
+          if (!ids.length) return;
+          const items = await lib_default.scene.items.getItems(ids);
+          bridge.send({ type: "generate-request", ally, items: items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
+        }
+      });
+    }
+  });
+}
+
+// owlbear-extension/src/fx.js
+var FX_CHANNEL = "codelock.fx/attack";
+var FRAME_MS = 40;
+var MAX_ACTIVE = 6;
+var active = 0;
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var centre = (b) => ({ x: b.center.x, y: b.center.y });
+async function boundsOf(id) {
+  try {
+    const b = await lib_default.scene.items.getItemBounds([id]);
+    return b && Number.isFinite(b.center?.x) ? b : null;
+  } catch {
+    return null;
+  }
+}
+function valid(fx) {
+  const ok = (v) => typeof v === "string" && v.length > 0 && v.length < 100;
+  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean");
+}
+var dot = (p, r, color) => buildShape().shapeType("CIRCLE").width(r * 2).height(r * 2).position({ x: p.x - r, y: p.y - r }).fillColor(color).fillOpacity(1).strokeOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).build();
+async function animate(items, steps, frame) {
+  await lib_default.scene.local.addItems(items);
+  const ids = items.map((i) => i.id);
+  try {
+    for (let n = 1; n <= steps; n++) {
+      await sleep(FRAME_MS);
+      await lib_default.scene.local.updateItems(ids, (drafts) => frame(drafts, n / steps));
+    }
+  } finally {
+    await lib_default.scene.local.deleteItems(ids);
+  }
+}
+async function playAttack(fx) {
+  if (!valid(fx) || active >= MAX_ACTIVE) return;
+  if (!await lib_default.scene.isReady()) return;
+  const [a, t] = await Promise.all([boundsOf(fx.fromId), boundsOf(fx.toId)]);
+  if (!a || !t) return;
+  active++;
+  try {
+    const from = centre(a), to = centre(t);
+    const r = Math.max(6, Math.min(t.width, t.height) / 2);
+    const hitColor = fx.hit === false ? THEME.muted ?? "#7a7a90" : THEME.danger ?? "#ff3b3b";
+    if (fx.kind === "ranged") {
+      const tracer = dot(from, Math.max(4, r / 4), THEME.amber ?? "#ffaa00");
+      await animate([tracer], 8, (d, k) => {
+        for (const i of d) i.position = { x: from.x + (to.x - from.x) * k - Math.max(4, r / 4), y: from.y + (to.y - from.y) * k - Math.max(4, r / 4) };
+      });
+      const burst = dot(to, r * 0.4, hitColor);
+      await animate([burst], 7, (d, k) => {
+        for (const i of d) {
+          const rr = r * (0.4 + 0.9 * k);
+          i.width = rr * 2;
+          i.height = rr * 2;
+          i.position = { x: to.x - rr, y: to.y - rr };
+          i.style.fillOpacity = 1 - k;
+        }
+      });
+    } else {
+      const w = r * 1.6;
+      const slash = (i) => buildCurve().points([
+        { x: to.x - w + i * r * 0.5, y: to.y - w },
+        { x: to.x + w + i * r * 0.5, y: to.y + w }
+      ]).strokeColor(hitColor).strokeWidth(Math.max(3, r / 5)).strokeOpacity(1).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).build();
+      const marks = [slash(-1), slash(0), slash(1)];
+      await animate(marks, 8, (d, k) => {
+        for (const i of d) i.style.strokeOpacity = 1 - k;
+      });
+    }
+  } catch {
+  } finally {
+    active--;
+  }
+}
+function startFx() {
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(FX_CHANNEL, (ev) => {
+      playAttack(ev.data);
+    });
+  });
+}
+async function announceAttack(fx) {
+  if (!valid(fx)) return;
+  playAttack(fx);
+  try {
+    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit }, { destination: "REMOTE" });
+  } catch {
+  }
+}
+
+// owlbear-extension/src/client.js
+var sdkFacade = {
+  getRole: () => lib_default.player.getRole(),
+  sceneReady: () => lib_default.scene.isReady(),
+  getSelection: () => lib_default.player.getSelection(),
+  getItems: (ids) => lib_default.scene.items.getItems(ids),
+  setHp: (ids, hp, extra = {}) => lib_default.scene.items.updateItems(ids, (drafts) => {
+    for (const d of drafts) {
+      const prev = d.metadata[HP_KEY] ?? {};
+      d.metadata[HP_KEY] = { hp, hpMax: extra.hpMax ?? prev.hpMax, writtenAt: Date.now() };
+      if (Number.isInteger(extra.moveSquares)) d.metadata[MOVE_META] = extra.moveSquares;
+    }
+  }),
+  // Plain discs for now: one grid cell, named, carrying HP metadata. They sit
+  // on the CHARACTER layer so the Generate / Edit menu entries apply to them.
+  placeTokens: async (rows) => {
+    const [dpi, vp] = await Promise.all([lib_default.scene.grid.getDpi(), Promise.all([
+      lib_default.viewport.getPosition(),
+      lib_default.viewport.getScale(),
+      lib_default.viewport.getWidth(),
+      lib_default.viewport.getHeight()
+    ])]);
+    const [pos, scale, w, h] = vp;
+    const centre2 = { x: (w / 2 - pos.x) / scale, y: (h / 2 - pos.y) / scale };
+    const specs = planTokens(rows, centre2, dpi);
+    const items = specs.map((sp) => sp.image ? buildImage(
+      { url: sp.image.url, mime: sp.image.mime, width: sp.image.width, height: sp.image.height },
+      { dpi: sp.image.width, offset: { x: sp.image.width / 2, y: sp.image.height / 2 } }
+    ).position(sp.position).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build() : buildShape().shapeType("CIRCLE").width(sp.size).height(sp.size).position({ x: sp.position.x - sp.size / 2, y: sp.position.y - sp.size / 2 }).fillColor(sp.fill).fillOpacity(0.92).strokeColor(sp.ring).strokeWidth(6).layer("CHARACTER").name(sp.name).metadata(sp.hp != null ? { [HP_KEY]: { hp: sp.hp, hpMax: sp.hpMax ?? sp.hp, writtenAt: Date.now() } } : {}).build());
+    const labels = items.map((it, i) => buildLabel().plainText(specs[i].name).fontSize(16).padding(4).position({ x: specs[i].position.x, y: specs[i].position.y + specs[i].size * 0.6 }).attachedTo(it.id).layer("TEXT").disableHit(true).build());
+    await lib_default.scene.items.addItems([...items, ...labels]);
+    return items.map((it, i) => ({ combatantId: specs[i].combatantId, itemId: it.id }));
+  }
+};
+function startClient(role, onStatus = () => {
+}) {
+  const bridge = window.codeLockBridge;
+  if (!bridge) {
+    onStatus("no-bridge");
+    return;
+  }
+  lib_default.onReady(async () => {
+    const { handle } = createHandlers(sdkFacade);
+    const rules = role === "background" ? startRulesShare() : null;
+    bridge.onMessage(async (msg) => {
+      if (msg?.type === "set-rules-tables") {
+        rules?.set(msg.payload);
+        return;
+      }
+      if (msg?.type === "attack-fx") {
+        announceAttack(msg);
+        return;
+      }
+      const reply = await handle(msg);
+      if (reply) bridge.send(reply);
+    });
+    let lastSelection = "";
+    lib_default.player.onChange(async (player) => {
+      const ids = player.selection ?? [];
+      const key = ids.join(",");
+      if (key === lastSelection) return;
+      lastSelection = key;
+      const reply = await handle({ type: "read-selection" });
+      bridge.send(reply.type === "selection" ? reply : { type: "selection", items: [] });
+    });
+    const filter = createChangeFilter();
+    const watchScene = () => lib_default.scene.items.onChange((items) => {
+      const event = filter(items);
+      if (event) bridge.send(event);
+    });
+    let unwatch = await lib_default.scene.isReady() ? watchScene() : null;
+    lib_default.scene.onReadyChange((ready) => {
+      if (unwatch) {
+        unwatch();
+        unwatch = null;
+      }
+      if (ready) unwatch = watchScene();
+    });
+    if (role === "background") {
+      startToolbar(bridge);
+      lib_default.contextMenu.create({
+        id: "com.codelock.gm/mark-recurring",
+        icons: [{
+          icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
+          label: "GWS: Mark as recurring character",
+          filter: { every: [{ key: "layer", value: "CHARACTER" }], permissions: ["UPDATE"], roles: ["GM"] }
+        }],
+        onClick: (context) => {
+          bridge.send({ type: "mark-recurring", items: context.items.map((i) => ({ id: i.id, name: i.name ?? "" })) });
+        }
+      });
+      lib_default.contextMenu.create({
+        id: "com.codelock.gm/edit",
+        icons: [{
+          icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
+          label: "GWS: Edit combatant",
+          filter: { every: [{ key: "layer", value: "CHARACTER" }], max: 1, permissions: ["UPDATE"], roles: ["GM"] }
+        }],
+        onClick: (context) => {
+          const item = context.items[0];
+          lib_default.popover.open({
+            id: "com.codelock.gm/edit-panel",
+            url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(item.id)}`,
+            width: 300,
+            height: 540,
+            anchorElementId: item.id
+          });
+        }
+      });
+      for (const [id, label2, ally] of [
+        ["generate-enemy", "GWS: Generate enemy", false],
+        ["generate-ally", "GWS: Generate ally", true]
+      ]) {
+        lib_default.contextMenu.create({
+          id: `com.codelock.gm/${id}`,
+          icons: [{
+            icon: "https://justinbatieste1234-droid.github.io/gws-tactical/icon.svg",
+            label: label2,
+            filter: { every: [{ key: "layer", value: "CHARACTER" }], permissions: ["UPDATE"], roles: ["GM"] }
+          }],
+          onClick: (context) => {
+            const items = context.items.map((i) => ({ id: i.id, name: i.name ?? "" }));
+            bridge.send({ type: "generate-request", ally, items });
+          }
+        });
+      }
+    }
+    if (role === "background") {
+      const announceScene = async () => {
+        if (!await lib_default.scene.isReady()) return;
+        const gm = await lib_default.player.getRole() === "GM";
+        const { id, stamp } = ensureSceneRecord(await lib_default.scene.getMetadata(), () => `scn_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+        if (stamp && gm) await lib_default.scene.setMetadata(stamp);
+        else if (stamp) return;
+        bridge.send({ type: "scene", sceneId: id });
+      };
+      lib_default.scene.onReadyChange((ready) => {
+        if (ready) announceScene();
+      });
+      announceScene();
+    }
+    bridge.send({ type: "hello", role });
+    onStatus("bridge");
+  });
+}
+
 // owlbear-extension/src/hpbars.js
 var TAG2 = "com.codelock.gm/hpbar";
 var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
@@ -4458,3 +4669,4 @@ function startHpBars() {
 startClient("background");
 startOverlay();
 startHpBars();
+startFx();
