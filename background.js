@@ -5539,6 +5539,18 @@ var ring3 = (a, width, opacity) => {
     [Command.CLOSE]
   ]).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
 };
+function healthItems(tracked) {
+  const out = [];
+  for (const a of planAuras(tracked)) out.push(ring3(a, Math.max(10, a.r * 0.22), 0.22), ring3(a, Math.max(4, a.r * 0.08), 0.95));
+  for (const b of planHpBars(tracked)) {
+    out.push(
+      rect(b.back, THEME.bg, 0.85, THEME.border),
+      rect(b.fill, b.fill.color, 1),
+      ...b.ticks.map((t) => rect({ x: t.x - 1, y: t.y, width: 2, height: t.height }, THEME.bg, 0.9))
+    );
+  }
+  return out;
+}
 function startHpBars() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
@@ -5560,15 +5572,7 @@ function startHpBars() {
         if (!items.length) return;
         const bounds = await Promise.all(items.map((i) => lib_default.scene.items.getItemBounds([i.id])));
         const tracked = items.map((i, n) => ({ id: i.id, hp: i.metadata[HP_KEY].hp, hpMax: i.metadata[HP_KEY].hpMax, bounds: bounds[n] }));
-        const out = [];
-        for (const a of planAuras(tracked)) out.push(ring3(a, Math.max(10, a.r * 0.22), 0.22), ring3(a, Math.max(4, a.r * 0.08), 0.95));
-        for (const b of planHpBars(tracked)) {
-          out.push(
-            rect(b.back, THEME.bg, 0.85, THEME.border),
-            rect(b.fill, b.fill.color, 1),
-            ...b.ticks.map((t) => rect({ x: t.x - 1, y: t.y, width: 2, height: t.height }, THEME.bg, 0.9))
-          );
-        }
+        const out = healthItems(tracked);
         if (out.length) {
           drawn = out.map((i) => i.id);
           await lib_default.scene.local.addItems(out);
@@ -5647,10 +5651,62 @@ function startPlayerMenu() {
   });
 }
 
+// owlbear-extension/src/allyBars.js
+function startAllyBars() {
+  lib_default.onReady(async () => {
+    if (await lib_default.player.getRole() !== "PLAYER") return;
+    const me = await lib_default.player.getId();
+    let pcs = [], drawn = [], busy = false, again = false;
+    async function redraw() {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        if (drawn.length) {
+          await lib_default.scene.local.deleteItems(drawn);
+          drawn = [];
+        }
+        if (!pcs.length || !await lib_default.scene.isReady()) return;
+        const mine = new Set((await lib_default.scene.items.getItems(pcs.map((p) => p.itemId))).filter((i) => i.createdUserId === me).map((i) => i.id));
+        const hasBio = pcs.some((p) => p.bio && (p.playerId ? p.playerId === me : mine.has(p.itemId)));
+        if (!hasBio) return;
+        const items = await lib_default.scene.items.getItems((i) => pcs.some((p) => p.itemId === i.id) && i.metadata?.[HP_KEY]?.hpMax != null);
+        if (!items.length) return;
+        const bounds = await Promise.all(items.map((i) => lib_default.scene.items.getItemBounds([i.id])));
+        const out = healthItems(items.map((i, n) => ({ id: i.id, hp: i.metadata[HP_KEY].hp, hpMax: i.metadata[HP_KEY].hpMax, bounds: bounds[n] })));
+        if (out.length) {
+          drawn = out.map((i) => i.id);
+          await lib_default.scene.local.addItems(out);
+        }
+      } catch {
+      } finally {
+        busy = false;
+        if (again) {
+          again = false;
+          redraw();
+        }
+      }
+    }
+    lib_default.broadcast.onMessage(LOADOUT_CHANNEL, (ev) => {
+      if (Array.isArray(ev.data?.pcs)) {
+        pcs = ev.data.pcs;
+        redraw();
+      }
+    });
+    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.onReadyChange(redraw);
+    lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
+    });
+  });
+}
+
 // owlbear-extension/src/background.js
 startClient("background");
 startOverlay();
 startHpBars();
 startFx();
 startPlayerMenu();
+startAllyBars();
 startConditionFx();
