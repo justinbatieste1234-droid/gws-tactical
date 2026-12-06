@@ -4145,6 +4145,176 @@ function buildPath() {
 }
 var lib_default = OBR;
 
+// owlbear-extension/src/attackRelay.js
+var HELLO_CHANNEL = "codelock.atk/hello";
+var LOADOUT_CHANNEL = "codelock.atk/loadouts";
+var DECLARE_CHANNEL = "codelock.atk/declare";
+var RESULT_CHANNEL = "codelock.atk/result";
+var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
+var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+function cleanDeclaration(d) {
+  if (!d || typeof d !== "object") return null;
+  const action = d.action ?? "attack";
+  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
+  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
+  if (action === "other") {
+    if (!str(d.note, 200)) return null;
+    out.note = d.note;
+    return out;
+  }
+  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
+  out.weaponIdx = d.weaponIdx;
+  if (action === "reload") return out;
+  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
+  out.toItemId = d.toItemId;
+  if (d.roll !== void 0) {
+    if (!num(d.roll, -30, 60)) return null;
+    out.roll = d.roll;
+  }
+  if (d.dmgTotal !== void 0) {
+    if (!num(d.dmgTotal, 0, 300)) return null;
+    out.dmgTotal = d.dmgTotal;
+  }
+  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  return out;
+}
+
+// owlbear-extension/src/turnPlan.js
+var TURN_CHANNEL = "codelock.turn/state";
+var TURN_GM_KEY = "codelock.turn.gm";
+var TURN_PUBLIC_KEY = "codelock.turn.public";
+function publicTurn(s) {
+  if (!s) return null;
+  return { round: s.round, activeTeam: s.activeTeam, counts: s.counts, rows: (s.rows ?? []).filter((r) => r.team === "player") };
+}
+var names = (list) => list.length > 6 ? `${list.slice(0, 6).join(", ")} +${list.length - 6} more` : list.join(", ");
+function turnSummary(s, { gm = false } = {}) {
+  if (!s) return { line: "No turn tracker yet. Start the round in the tracker.", waiting: [] };
+  const team = s.activeTeam;
+  if (!team) return { line: `Round ${s.round}: the tracker has not set who goes first.`, waiting: [] };
+  const c = s.counts?.[team] ?? { total: 0, acted: 0 };
+  const label2 = team === "player" ? "Player team" : "Enemy team";
+  const waiting = (s.rows ?? []).filter((r) => r.team === team && !r.acted).map((r) => r.name);
+  const hidden = team === "enemy" && !gm;
+  const left = c.total - c.acted;
+  const tail = left <= 0 ? " All have acted." : hidden ? "" : waiting.length ? ` Waiting: ${names(waiting)}.` : "";
+  return { line: `Round ${s.round} \xB7 ${label2} is up \xB7 ${c.acted} of ${c.total} acted.${tail}`, waiting: hidden ? [] : waiting };
+}
+function planTurnMarkers(s, boundsById, { gm = false } = {}) {
+  if (!s) return [];
+  const out = [];
+  for (const r of s.rows ?? []) {
+    if (!gm && r.team !== "player") continue;
+    const b = boundsById[r.itemId];
+    if (!b) continue;
+    const kind = r.acted ? "done" : s.activeTeam === r.team ? "go" : null;
+    if (!kind) continue;
+    out.push({ itemId: r.itemId, kind, x: b.min.x + b.width, y: b.min.y });
+  }
+  return out;
+}
+
+// owlbear-extension/src/theme.js
+var THEME = {
+  bg: "#0a0a0f",
+  card: "#12121a",
+  border: "#1e1e2e",
+  green: "#00ff9f",
+  cyan: "#00cfff",
+  amber: "#ffaa00",
+  danger: "#ff3b3b",
+  magenta: "#ff2d78",
+  text: "#e6e6f0",
+  dim: "#8a8aa0"
+};
+
+// owlbear-extension/src/turn.js
+var TAG = "com.codelock.gm/turnmark";
+var gmSet = null;
+var setTurnFromTracker = (msg) => {
+  gmSet?.(msg);
+};
+function startTurn() {
+  lib_default.onReady(async () => {
+    const role = await lib_default.player.getRole();
+    const gm = role === "GM";
+    let state = null, drawn = [], busy = false, again = false, lastTeam = null;
+    async function redraw() {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        if (drawn.length) {
+          await lib_default.scene.local.deleteItems(drawn);
+          drawn = [];
+        }
+        if (!state || !await lib_default.scene.isReady()) return;
+        const ids = state.rows.map((r) => r.itemId);
+        const items = ids.length ? await lib_default.scene.items.getItems(ids) : [];
+        const bounds = {};
+        await Promise.all(items.map(async (i) => {
+          bounds[i.id] = await lib_default.scene.items.getItemBounds([i.id]);
+        }));
+        const out = planTurnMarkers(state, bounds, { gm }).map((m) => buildLabel().plainText(m.kind === "go" ? "GO" : "\u2713").fontSize(m.kind === "go" ? 18 : 16).padding(4).fillColor(m.kind === "go" ? THEME.bg : THEME.dim).backgroundColor(m.kind === "go" ? THEME.cyan : THEME.card).backgroundOpacity(m.kind === "go" ? 0.95 : 0.8).pointerHeight(0).position({ x: m.x, y: m.y }).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build());
+        if (out.length) {
+          drawn = out.map((i) => i.id);
+          await lib_default.scene.local.addItems(out);
+        }
+      } catch {
+      } finally {
+        busy = false;
+        if (again) {
+          again = false;
+          redraw();
+        }
+      }
+    }
+    function apply(next, announce) {
+      state = next;
+      localStorage.setItem(gm ? TURN_GM_KEY : TURN_PUBLIC_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event("storage"));
+      const { waiting } = turnSummary(next, { gm });
+      lib_default.action.setBadgeText(next?.activeTeam === "player" && waiting.length ? String(waiting.length) : void 0).catch(() => {
+      });
+      if (announce && !gm && next?.activeTeam && next.activeTeam !== lastTeam) {
+        lib_default.notification.show(next.activeTeam === "player" ? "GWS: your team is up." : "GWS: the enemy team is up.", "DEFAULT").catch(() => {
+        });
+      }
+      lastTeam = next?.activeTeam ?? null;
+      redraw();
+    }
+    if (gm) {
+      const share = () => {
+        if (state) lib_default.broadcast.sendMessage(TURN_CHANNEL, publicTurn(state), { destination: "REMOTE" }).catch(() => {
+        });
+      };
+      gmSet = (msg) => {
+        apply(msg, false);
+        share();
+      };
+      lib_default.broadcast.onMessage(HELLO_CHANNEL, share);
+      try {
+        const old = JSON.parse(localStorage.getItem(TURN_GM_KEY) ?? "null");
+        if (old) {
+          state = old;
+        }
+      } catch {
+      }
+    } else {
+      lib_default.broadcast.onMessage(TURN_CHANNEL, (ev) => {
+        if (ev.data && Array.isArray(ev.data.rows)) apply(ev.data, true);
+      });
+      lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
+      });
+    }
+    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.onReadyChange(redraw);
+    redraw();
+  });
+}
+
 // owlbear-extension/src/handlers.js
 var HP_KEY = "com.codelock.gm/hp";
 var SCENE_KEY = "com.codelock.gm/scene";
@@ -4229,20 +4399,6 @@ function ensureSceneRecord(metadata, makeId) {
   const id = makeId();
   return { id, stamp: { [SCENE_KEY]: { id, stampedAt: Date.now() } } };
 }
-
-// owlbear-extension/src/theme.js
-var THEME = {
-  bg: "#0a0a0f",
-  card: "#12121a",
-  border: "#1e1e2e",
-  green: "#00ff9f",
-  cyan: "#00cfff",
-  amber: "#ffaa00",
-  danger: "#ff3b3b",
-  magenta: "#ff2d78",
-  text: "#e6e6f0",
-  dim: "#8a8aa0"
-};
 
 // owlbear-extension/src/placement.js
 var FILL = { enemy: THEME.danger, player: THEME.green };
@@ -4385,9 +4541,9 @@ function setRulesPayload(p) {
   rulesPayload = p;
   window.dispatchEvent(new Event("storage"));
 }
-var TAG = "com.codelock.gm/overlay";
-var ring = (rect2, color, dash = []) => buildShape().shapeType("RECTANGLE").position({ x: rect2.x, y: rect2.y }).width(rect2.width).height(rect2.height).fillOpacity(0.08).fillColor(color).strokeColor(color).strokeWidth(3).strokeDash(dash).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
-var label = (pos, text) => buildLabel().plainText(text).position(pos).fontSize(18).padding(6).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+var TAG2 = "com.codelock.gm/overlay";
+var ring = (rect2, color, dash = []) => buildShape().shapeType("RECTANGLE").position({ x: rect2.x, y: rect2.y }).width(rect2.width).height(rect2.height).fillOpacity(0.08).fillColor(color).strokeColor(color).strokeWidth(3).strokeDash(dash).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+var label = (pos, text) => buildLabel().plainText(text).position(pos).fontSize(18).padding(6).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
 var blastCentre = null;
 function setBlastCentre(pos) {
   blastCentre = pos ? { x: pos.x, y: pos.y } : null;
@@ -4447,9 +4603,9 @@ function startOverlay() {
           const bandText = r.band ? r.band.replace("r", "").replace("_", "-") : null;
           const ca = cellCentre(cellOf(a.position, dpi), dpi), cb = cellCentre(cellOf(b.position, dpi), dpi);
           const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
-          const line = (w, o) => buildLine().startPosition(ca).endPosition(cb).strokeColor(colour).strokeWidth(w).strokeOpacity(o).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+          const line = (w, o) => buildLine().startPosition(ca).endPosition(cb).strokeColor(colour).strokeWidth(w).strokeOpacity(o).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
           const cell = (c) => ring(squareRect(c, 0, dpi), colour);
-          const card = buildLabel().plainText(rangeCardLines(r, bandText, dv).join("\n")).position({ x: mid.x, y: mid.y - dpi * 0.6 }).fontSize(18).fontWeight(700).padding(8).fillColor(colour).backgroundColor(THEME.card).backgroundOpacity(0.92).cornerRadius(8).strokeColor(THEME.bg).strokeWidth(0).pointerDirection("DOWN").pointerWidth(14).pointerHeight(10).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+          const card = buildLabel().plainText(rangeCardLines(r, bandText, dv).join("\n")).position({ x: mid.x, y: mid.y - dpi * 0.6 }).fontSize(18).fontWeight(700).padding(8).fillColor(colour).backgroundColor(THEME.card).backgroundOpacity(0.92).cornerRadius(8).strokeColor(THEME.bg).strokeWidth(0).pointerDirection("DOWN").pointerWidth(14).pointerHeight(10).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
           out.push(line(14, 0.18), line(4, 0.95), cell(ca), cell(cb), card);
           if (warn) out.push(label({ x: mid.x, y: mid.y + dpi * 0.5 }, warn.trim()));
         } else if (items.length === 1) {
@@ -4891,7 +5047,7 @@ var STINGER_SLOTS = 2;
 var STINGER_SECONDS = 0.5;
 
 // owlbear-extension/src/condfx/driver.js
-var TAG2 = "com.codelock.gm/condfx";
+var TAG3 = "com.codelock.gm/condfx";
 var TICK_MS = 100;
 var MAX_ITEMS = 220;
 var MIN_TOKEN = 12;
@@ -4904,11 +5060,23 @@ function conditionsFor(item, isGm, gm = gmOnly) {
   const hidden = new Set(all.flatMap((id) => SUPERSEDES[id] ?? []));
   return all.filter((id) => !hidden.has(id)).slice(0, 6);
 }
+var K = 0.5523;
+function circlePath(cx, cy, r) {
+  const k = r * K;
+  return [
+    [Command.MOVE, cx + r, cy],
+    [Command.CUBIC, cx + r, cy + k, cx + k, cy + r, cx, cy + r],
+    [Command.CUBIC, cx - k, cy + r, cx - r, cy + k, cx - r, cy],
+    [Command.CUBIC, cx - r, cy - k, cx - k, cy - r, cx, cy - r],
+    [Command.CUBIC, cx + k, cy - r, cx + r, cy - k, cx + r, cy],
+    [Command.CLOSE]
+  ];
+}
 function makeItem(spec) {
   if (spec === "seg") {
-    return buildCurve().points([{ x: 0, y: 0 }, { x: 1, y: 0 }]).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+    return buildCurve().points([{ x: 0, y: 0 }, { x: 1, y: 0 }]).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
   }
-  return buildShape().shapeType("CIRCLE").width(1).height(1).fillColor("#ffffff").fillOpacity(0).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG2]: true }).build();
+  return buildPath().position({ x: 0, y: 0 }).commands(circlePath(0, 0, 1)).fillColor("#ffffff").fillOpacity(0).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
 }
 function applyPrimitive(d, p, cx, cy, u) {
   if (p.k === "seg") {
@@ -4919,9 +5087,7 @@ function applyPrimitive(d, p, cx, cy, u) {
     return;
   }
   const r = Math.max(0.5, p.r * u);
-  d.width = r * 2;
-  d.height = r * 2;
-  d.position = { x: cx + p.x * u - r, y: cy + p.y * u - r };
+  d.commands = circlePath(cx + p.x * u, cy + p.y * u, r);
   if (p.k === "dot") {
     d.style.fillColor = p.c;
     d.style.fillOpacity = p.a;
@@ -5258,40 +5424,6 @@ async function announceAttack(fx) {
   }
 }
 
-// owlbear-extension/src/attackRelay.js
-var HELLO_CHANNEL = "codelock.atk/hello";
-var LOADOUT_CHANNEL = "codelock.atk/loadouts";
-var DECLARE_CHANNEL = "codelock.atk/declare";
-var RESULT_CHANNEL = "codelock.atk/result";
-var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
-var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
-function cleanDeclaration(d) {
-  if (!d || typeof d !== "object") return null;
-  const action = d.action ?? "attack";
-  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
-  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
-  if (action === "other") {
-    if (!str(d.note, 200)) return null;
-    out.note = d.note;
-    return out;
-  }
-  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
-  out.weaponIdx = d.weaponIdx;
-  if (action === "reload") return out;
-  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
-  out.toItemId = d.toItemId;
-  if (d.roll !== void 0) {
-    if (!num(d.roll, -30, 60)) return null;
-    out.roll = d.roll;
-  }
-  if (d.dmgTotal !== void 0) {
-    if (!num(d.dmgTotal, 0, 300)) return null;
-    out.dmgTotal = d.dmgTotal;
-  }
-  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
-  return out;
-}
-
 // owlbear-extension/src/attacks.js
 function startAttacks(bridge) {
   let pcs = [];
@@ -5427,6 +5559,10 @@ function startClient(role, onStatus = () => {
         return;
       }
       if (attacks?.handle(msg)) return;
+      if (msg?.type === "turn-state") {
+        setTurnFromTracker(msg);
+        return;
+      }
       if (msg?.type === "gm-conditions") {
         setGmConditions(msg.map);
         return;
@@ -5525,11 +5661,11 @@ function startClient(role, onStatus = () => {
 }
 
 // owlbear-extension/src/hpbars.js
-var TAG3 = "com.codelock.gm/hpbar";
-var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
-var K = 0.5523;
+var TAG4 = "com.codelock.gm/hpbar";
+var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
+var K2 = 0.5523;
 var ring3 = (a, width, opacity) => {
-  const { cx, cy, r } = a, k = r * K;
+  const { cx, cy, r } = a, k = r * K2;
   return buildPath().position({ x: 0, y: 0 }).fillOpacity(0).strokeColor(a.color).strokeOpacity(opacity).strokeWidth(width).commands([
     [Command.MOVE, cx + r, cy],
     [Command.CUBIC, cx + r, cy + k, cx + k, cy + r, cx, cy + r],
@@ -5537,7 +5673,7 @@ var ring3 = (a, width, opacity) => {
     [Command.CUBIC, cx - r, cy - k, cx - k, cy - r, cx, cy - r],
     [Command.CUBIC, cx + k, cy - r, cx + r, cy - k, cx + r, cy],
     [Command.CLOSE]
-  ]).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG3]: true }).build();
+  ]).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
 };
 function healthItems(tracked) {
   const out = [];
@@ -5709,4 +5845,5 @@ startHpBars();
 startFx();
 startPlayerMenu();
 startAllyBars();
+startTurn();
 startConditionFx();

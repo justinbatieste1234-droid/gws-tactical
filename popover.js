@@ -3868,6 +3868,64 @@ var ShapeBuilder = class extends GenericItemBuilder {
   }
 };
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/PathBuilder.js
+var PathBuilder = class extends GenericItemBuilder {
+  constructor(player) {
+    super(player);
+    this._commands = [];
+    this._fillRule = "nonzero";
+    this._style = {
+      fillColor: "black",
+      fillOpacity: 1,
+      strokeColor: "white",
+      strokeOpacity: 1,
+      strokeWidth: 5,
+      strokeDash: []
+    };
+    this._item.name = "Path";
+    this._item.layer = "DRAWING";
+  }
+  commands(commands) {
+    this._commands = commands;
+    return this.self();
+  }
+  fillRule(fillRule) {
+    this._fillRule = fillRule;
+    return this.self();
+  }
+  style(style) {
+    this._style = style;
+    return this.self();
+  }
+  fillColor(fillColor) {
+    this._style.fillColor = fillColor;
+    return this.self();
+  }
+  fillOpacity(fillOpacity) {
+    this._style.fillOpacity = fillOpacity;
+    return this.self();
+  }
+  strokeColor(strokeColor) {
+    this._style.strokeColor = strokeColor;
+    return this.self();
+  }
+  strokeOpacity(strokeOpacity) {
+    this._style.strokeOpacity = strokeOpacity;
+    return this.self();
+  }
+  strokeWidth(strokeWidth) {
+    this._style.strokeWidth = strokeWidth;
+    return this.self();
+  }
+  strokeDash(strokeDash) {
+    this._style.strokeDash = strokeDash;
+    return this.self();
+  }
+  build() {
+    return Object.assign(Object.assign({}, this._item), { type: "PATH", commands: this._commands, fillRule: this._fillRule, style: this._style });
+  }
+};
+
 // node_modules/js-base64/base64.mjs
 var _TD = typeof TextDecoder === "function" ? new TextDecoder("utf-8", { ignoreBOM: true }) : void 0;
 var _TE = typeof TextEncoder === "function" ? new TextEncoder() : void 0;
@@ -4031,7 +4089,112 @@ function buildLabel() {
 function buildShape() {
   return new ShapeBuilder(playerApi);
 }
+function buildPath() {
+  return new PathBuilder(playerApi);
+}
 var lib_default = OBR;
+
+// owlbear-extension/src/attackRelay.js
+var HELLO_CHANNEL = "codelock.atk/hello";
+var LOADOUT_CHANNEL = "codelock.atk/loadouts";
+var DECLARE_CHANNEL = "codelock.atk/declare";
+var RESULT_CHANNEL = "codelock.atk/result";
+function rollD10Check(rng2 = Math.random) {
+  const d = () => Math.floor(rng2() * 10) + 1;
+  const first = d();
+  if (first === 10) {
+    let t = first, n = d();
+    t += n;
+    while (n === 10) {
+      n = d();
+      t += n;
+    }
+    return t;
+  }
+  if (first === 1) {
+    let t = first, n = d();
+    t -= n;
+    while (n === 1) {
+      n = d();
+      t -= n;
+    }
+    return t;
+  }
+  return first;
+}
+function rollNotation(text, rng2 = Math.random) {
+  const m = /^\s*(\d{1,2})\s*d\s*(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$/i.exec(String(text ?? ""));
+  if (!m) return null;
+  const n = +m[1], sides = +m[2], bonus = m[3] ? +m[3].replace(/\s+/g, "") : 0;
+  if (n < 1 || n > 20 || sides < 2) return null;
+  const dice = Array.from({ length: n }, () => Math.floor(rng2() * sides) + 1);
+  return { dice, total: dice.reduce((a, b) => a + b, 0) + bonus, hasCrit: sides === 6 && dice.filter((x) => x === 6).length >= 2 };
+}
+var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
+var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+function cleanDeclaration(d) {
+  if (!d || typeof d !== "object") return null;
+  const action = d.action ?? "attack";
+  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
+  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
+  if (action === "other") {
+    if (!str(d.note, 200)) return null;
+    out.note = d.note;
+    return out;
+  }
+  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
+  out.weaponIdx = d.weaponIdx;
+  if (action === "reload") return out;
+  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
+  out.toItemId = d.toItemId;
+  if (d.roll !== void 0) {
+    if (!num(d.roll, -30, 60)) return null;
+    out.roll = d.roll;
+  }
+  if (d.dmgTotal !== void 0) {
+    if (!num(d.dmgTotal, 0, 300)) return null;
+    out.dmgTotal = d.dmgTotal;
+  }
+  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  return out;
+}
+
+// owlbear-extension/src/turnPlan.js
+var TURN_GM_KEY = "codelock.turn.gm";
+var TURN_PUBLIC_KEY = "codelock.turn.public";
+var names = (list) => list.length > 6 ? `${list.slice(0, 6).join(", ")} +${list.length - 6} more` : list.join(", ");
+function turnSummary(s, { gm = false } = {}) {
+  if (!s) return { line: "No turn tracker yet. Start the round in the tracker.", waiting: [] };
+  const team = s.activeTeam;
+  if (!team) return { line: `Round ${s.round}: the tracker has not set who goes first.`, waiting: [] };
+  const c = s.counts?.[team] ?? { total: 0, acted: 0 };
+  const label = team === "player" ? "Player team" : "Enemy team";
+  const waiting = (s.rows ?? []).filter((r) => r.team === team && !r.acted).map((r) => r.name);
+  const hidden = team === "enemy" && !gm;
+  const left = c.total - c.acted;
+  const tail = left <= 0 ? " All have acted." : hidden ? "" : waiting.length ? ` Waiting: ${names(waiting)}.` : "";
+  return { line: `Round ${s.round} \xB7 ${label} is up \xB7 ${c.acted} of ${c.total} acted.${tail}`, waiting: hidden ? [] : waiting };
+}
+
+// owlbear-extension/src/theme.js
+var THEME = {
+  bg: "#0a0a0f",
+  card: "#12121a",
+  border: "#1e1e2e",
+  green: "#00ff9f",
+  cyan: "#00cfff",
+  amber: "#ffaa00",
+  danger: "#ff3b3b",
+  magenta: "#ff2d78",
+  text: "#e6e6f0",
+  dim: "#8a8aa0"
+};
+
+// owlbear-extension/src/turn.js
+var gmSet = null;
+var setTurnFromTracker = (msg) => {
+  gmSet?.(msg);
+};
 
 // owlbear-extension/src/handlers.js
 var HP_KEY = "com.codelock.gm/hp";
@@ -4117,20 +4280,6 @@ function ensureSceneRecord(metadata, makeId) {
   const id = makeId();
   return { id, stamp: { [SCENE_KEY]: { id, stampedAt: Date.now() } } };
 }
-
-// owlbear-extension/src/theme.js
-var THEME = {
-  bg: "#0a0a0f",
-  card: "#12121a",
-  border: "#1e1e2e",
-  green: "#00ff9f",
-  cyan: "#00cfff",
-  amber: "#ffaa00",
-  danger: "#ff3b3b",
-  magenta: "#ff2d78",
-  text: "#e6e6f0",
-  dim: "#8a8aa0"
-};
 
 // owlbear-extension/src/placement.js
 var FILL = { enemy: THEME.danger, player: THEME.green };
@@ -4286,6 +4435,52 @@ var TIPS = {
     title: "Ambush",
     text: "Every attacker must beat every defender (DEX + Stealth vs INT + Perception). One defender winning blows it and everyone rolls Initiative. If it works, attackers get one free ROF 1 attack each, and melee auto-hits.",
     source: "vault ground-combat.md (Combat Scenarios); CEMK p.11"
+  },
+  // ── Actions
+  "action.shell": {
+    title: "Shotgun shell",
+    text: "One attack against DV13. If it hits, every target you can see in front of you within 6 m (3 squares) takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
+    source: "core p.174; vault ground-combat-reference.md"
+  },
+  "action.grab": {
+    title: "Grab",
+    text: "DEX + Brawling, opposed. Win to grab the person or take an item from their hands. Both of you take -2 to all Actions while grappling. The grabbed one cannot Move and is dragged along. Only the grabber can let go for free.",
+    source: "core p.177; vault ground-combat.md"
+  },
+  "action.choke": {
+    title: "Choke",
+    text: "Needs you as the grappler. Deals your BODY straight to HP, ignoring armour, but cannot take a target above 1 HP below 0 (they drop to 1 HP, Unconscious). Three Rounds in a row knocks them out regardless of HP.",
+    source: "core p.177; vault ground-combat.md"
+  },
+  "action.throw": {
+    title: "Throw",
+    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. An object: DEX + Athletics, up to 25 m. Melee weapons keep their damage but do not halve SP.",
+    source: "core p.177; vault cemk-humanity-crits-thrown-weapon-types.md"
+  },
+  "action.hold": {
+    title: "Hold Action",
+    text: "Pick one Action and a trigger (an event or an initiative number). It cannot carry past the Round, the trigger cannot change, and you may choose not to act. Move and NET Actions cannot be held.",
+    source: "core p.169"
+  },
+  "action.run": {
+    title: "Run",
+    text: "Spend your Action for a second Move Action. Only possible if you have already used your Move this Turn.",
+    source: "core p.169"
+  },
+  "action.reload": {
+    title: "Reload",
+    text: "One Action to fully reload with a single ammo type; you cannot mix types in a magazine. Bows and crossbows never need reloading.",
+    source: "core p.170"
+  },
+  "action.stabilize": {
+    title: "Stabilize",
+    text: "TECH + First Aid or Paramedic + 1d10 against DV10, 13 or 15 by wound state. A Mortally Wounded success returns them to 1 HP and Unconscious for a minute. You can do it to yourself.",
+    source: "core p.186, p.222"
+  },
+  "action.martial": {
+    title: "Martial Arts special moves",
+    text: "Each form is its own skill. A special move has a requirement and a DV, and rolls like a normal attack. Some need WILL 8+ and use the whole Action. Full list is in the rules tables.",
+    source: "vault martial-arts.md"
   },
   // ── Space and zero-G
   "zerog.move": {
@@ -4753,11 +4948,23 @@ var GM_ONLY_CONDITIONS = Object.keys(EFFECTS).filter((id) => EFFECTS[id].gmOnly)
 
 // owlbear-extension/src/condfx/driver.js
 var TAG = "com.codelock.gm/condfx";
+var K = 0.5523;
+function circlePath(cx, cy, r) {
+  const k = r * K;
+  return [
+    [Command.MOVE, cx + r, cy],
+    [Command.CUBIC, cx + r, cy + k, cx + k, cy + r, cx, cy + r],
+    [Command.CUBIC, cx - k, cy + r, cx - r, cy + k, cx - r, cy],
+    [Command.CUBIC, cx - r, cy - k, cx - k, cy - r, cx, cy - r],
+    [Command.CUBIC, cx + k, cy - r, cx + r, cy - k, cx + r, cy],
+    [Command.CLOSE]
+  ];
+}
 function makeItem(spec) {
   if (spec === "seg") {
     return buildCurve().points([{ x: 0, y: 0 }, { x: 1, y: 0 }]).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).fillOpacity(0).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
   }
-  return buildShape().shapeType("CIRCLE").width(1).height(1).fillColor("#ffffff").fillOpacity(0).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
+  return buildPath().position({ x: 0, y: 0 }).commands(circlePath(0, 0, 1)).fillColor("#ffffff").fillOpacity(0).strokeColor("#ffffff").strokeOpacity(0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG]: true }).build();
 }
 function applyPrimitive(d, p, cx, cy, u) {
   if (p.k === "seg") {
@@ -4768,9 +4975,7 @@ function applyPrimitive(d, p, cx, cy, u) {
     return;
   }
   const r = Math.max(0.5, p.r * u);
-  d.width = r * 2;
-  d.height = r * 2;
-  d.position = { x: cx + p.x * u - r, y: cy + p.y * u - r };
+  d.commands = circlePath(cx + p.x * u, cy + p.y * u, r);
   if (p.k === "dot") {
     d.style.fillColor = p.c;
     d.style.fillOpacity = p.a;
@@ -4913,71 +5118,6 @@ async function announceAttack(fx) {
   }
 }
 
-// owlbear-extension/src/attackRelay.js
-var HELLO_CHANNEL = "codelock.atk/hello";
-var LOADOUT_CHANNEL = "codelock.atk/loadouts";
-var DECLARE_CHANNEL = "codelock.atk/declare";
-var RESULT_CHANNEL = "codelock.atk/result";
-function rollD10Check(rng2 = Math.random) {
-  const d = () => Math.floor(rng2() * 10) + 1;
-  const first = d();
-  if (first === 10) {
-    let t = first, n = d();
-    t += n;
-    while (n === 10) {
-      n = d();
-      t += n;
-    }
-    return t;
-  }
-  if (first === 1) {
-    let t = first, n = d();
-    t -= n;
-    while (n === 1) {
-      n = d();
-      t -= n;
-    }
-    return t;
-  }
-  return first;
-}
-function rollNotation(text, rng2 = Math.random) {
-  const m = /^\s*(\d{1,2})\s*d\s*(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$/i.exec(String(text ?? ""));
-  if (!m) return null;
-  const n = +m[1], sides = +m[2], bonus = m[3] ? +m[3].replace(/\s+/g, "") : 0;
-  if (n < 1 || n > 20 || sides < 2) return null;
-  const dice = Array.from({ length: n }, () => Math.floor(rng2() * sides) + 1);
-  return { dice, total: dice.reduce((a, b) => a + b, 0) + bonus, hasCrit: sides === 6 && dice.filter((x) => x === 6).length >= 2 };
-}
-var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
-var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
-function cleanDeclaration(d) {
-  if (!d || typeof d !== "object") return null;
-  const action = d.action ?? "attack";
-  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
-  const out = { declId: d.declId, action, fromItemId: d.fromItemId };
-  if (action === "other") {
-    if (!str(d.note, 200)) return null;
-    out.note = d.note;
-    return out;
-  }
-  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
-  out.weaponIdx = d.weaponIdx;
-  if (action === "reload") return out;
-  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
-  out.toItemId = d.toItemId;
-  if (d.roll !== void 0) {
-    if (!num(d.roll, -30, 60)) return null;
-    out.roll = d.roll;
-  }
-  if (d.dmgTotal !== void 0) {
-    if (!num(d.dmgTotal, 0, 300)) return null;
-    out.dmgTotal = d.dmgTotal;
-  }
-  if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
-  return out;
-}
-
 // owlbear-extension/src/attacks.js
 function startAttacks(bridge) {
   let pcs = [];
@@ -5113,6 +5253,10 @@ function startClient(role, onStatus = () => {
         return;
       }
       if (attacks?.handle(msg)) return;
+      if (msg?.type === "turn-state") {
+        setTurnFromTracker(msg);
+        return;
+      }
       if (msg?.type === "gm-conditions") {
         setGmConditions(msg.map);
         return;
@@ -5579,3 +5723,20 @@ onSel("recsel", (b, items) => {
   el.textContent = "Marked as recurring (named tokens only).";
 });
 onSel("editsel", (_b, items) => lib_default.popover.open({ id: "com.codelock.gm/edit-panel", url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(items[0].id)}`, width: 320, height: 640 }));
+var turnEl = document.getElementById("turn");
+var renderTurn = () => {
+  const gm = !!window.codeLockBridge;
+  let s = null;
+  try {
+    s = JSON.parse(localStorage.getItem(gm ? TURN_GM_KEY : TURN_PUBLIC_KEY) ?? "null");
+  } catch {
+  }
+  if (!s) {
+    turnEl.hidden = true;
+    return;
+  }
+  turnEl.hidden = false;
+  turnEl.textContent = turnSummary(s, { gm }).line;
+};
+window.addEventListener("storage", renderTurn);
+renderTurn();

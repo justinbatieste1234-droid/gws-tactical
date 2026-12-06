@@ -114,6 +114,52 @@ var TIPS = {
     text: "Every attacker must beat every defender (DEX + Stealth vs INT + Perception). One defender winning blows it and everyone rolls Initiative. If it works, attackers get one free ROF 1 attack each, and melee auto-hits.",
     source: "vault ground-combat.md (Combat Scenarios); CEMK p.11"
   },
+  // ── Actions
+  "action.shell": {
+    title: "Shotgun shell",
+    text: "One attack against DV13. If it hits, every target you can see in front of you within 6 m (3 squares) takes 3d6, rolled once. REF 8+ targets can dodge individually. No Aimed Shot.",
+    source: "core p.174; vault ground-combat-reference.md"
+  },
+  "action.grab": {
+    title: "Grab",
+    text: "DEX + Brawling, opposed. Win to grab the person or take an item from their hands. Both of you take -2 to all Actions while grappling. The grabbed one cannot Move and is dragged along. Only the grabber can let go for free.",
+    source: "core p.177; vault ground-combat.md"
+  },
+  "action.choke": {
+    title: "Choke",
+    text: "Needs you as the grappler. Deals your BODY straight to HP, ignoring armour, but cannot take a target above 1 HP below 0 (they drop to 1 HP, Unconscious). Three Rounds in a row knocks them out regardless of HP.",
+    source: "core p.177; vault ground-combat.md"
+  },
+  "action.throw": {
+    title: "Throw",
+    text: "A grappled person: your BODY straight to HP, armour ignored, grapple ends, they are Prone. An object: DEX + Athletics, up to 25 m. Melee weapons keep their damage but do not halve SP.",
+    source: "core p.177; vault cemk-humanity-crits-thrown-weapon-types.md"
+  },
+  "action.hold": {
+    title: "Hold Action",
+    text: "Pick one Action and a trigger (an event or an initiative number). It cannot carry past the Round, the trigger cannot change, and you may choose not to act. Move and NET Actions cannot be held.",
+    source: "core p.169"
+  },
+  "action.run": {
+    title: "Run",
+    text: "Spend your Action for a second Move Action. Only possible if you have already used your Move this Turn.",
+    source: "core p.169"
+  },
+  "action.reload": {
+    title: "Reload",
+    text: "One Action to fully reload with a single ammo type; you cannot mix types in a magazine. Bows and crossbows never need reloading.",
+    source: "core p.170"
+  },
+  "action.stabilize": {
+    title: "Stabilize",
+    text: "TECH + First Aid or Paramedic + 1d10 against DV10, 13 or 15 by wound state. A Mortally Wounded success returns them to 1 HP and Unconscious for a minute. You can do it to yourself.",
+    source: "core p.186, p.222"
+  },
+  "action.martial": {
+    title: "Martial Arts special moves",
+    text: "Each form is its own skill. A special move has a requirement and a DV, and rolls like a normal attack. Some need WILL 8+ and use the whole Action. Full list is in the rules tables.",
+    source: "vault martial-arts.md"
+  },
   // ── Space and zero-G
   "zerog.move": {
     title: "Zero-G movement",
