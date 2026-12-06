@@ -4145,6 +4145,36 @@ function buildPath() {
 }
 var lib_default = OBR;
 
+// owlbear-extension/src/rules/actions.js
+var ACTIONS = {
+  attack: { label: "Attack", cost: "action", needsTarget: true, rof: "weapon", src: "C p.168" },
+  aimed: { label: "Aimed Shot", cost: "action", needsTarget: true, rof: 1, mod: -8, src: "C p.170" },
+  autofire: { label: "Autofire", cost: "action", needsTarget: true, bullets: 10, rof: 1, src: "C p.173; E p.173" },
+  suppress: { label: "Suppressive Fire", cost: "action", needsTarget: false, bullets: 10, src: "C p.174" },
+  shell: { label: "Shotgun Shell", cost: "action", needsTarget: false, dv: 13, src: "C p.174" },
+  grenade: { label: "Throw explosive", cost: "action", needsTarget: false, src: "C p.174, p.177" },
+  melee: { label: "Melee / Brawling", cost: "action", needsTarget: true, rof: 2, src: "C p.176" },
+  grab: { label: "Grab", cost: "action", needsTarget: true, src: "C p.177" },
+  choke: { label: "Choke", cost: "action", needsTarget: true, requires: "attackerInGrapple", src: "C p.177" },
+  throwPerson: { label: "Throw (grappled)", cost: "action", needsTarget: true, requires: "attackerInGrapple", src: "C p.177" },
+  throwObject: { label: "Throw object", cost: "action", needsTarget: true, src: "C p.177" },
+  humanShield: { label: "Human Shield", cost: "action", needsTarget: true, requires: "attackerInGrapple", src: "C p.168; V ground-combat.md" },
+  shield: { label: "Equip / drop shield", cost: "action", needsTarget: false, src: "C p.183" },
+  hold: { label: "Hold Action", cost: "action", needsTarget: false, src: "C p.169" },
+  run: { label: "Run", cost: "action", needsTarget: false, requires: "moveAvailable", src: "C p.169" },
+  getUp: { label: "Get Up", cost: "move", needsTarget: false, requires: "prone", src: "C p.169" },
+  reload: { label: "Reload", cost: "action", needsTarget: false, src: "C p.170" },
+  stow: { label: "Stow weapon", cost: "action", needsTarget: false, src: "C p.170" },
+  draw: { label: "Draw / drop weapon", cost: "free", needsTarget: false, src: "C p.170" },
+  stabilize: { label: "Stabilize", cost: "action", needsTarget: true, src: "C p.222" },
+  martial: { label: "Martial Arts special move", cost: "action", needsTarget: true, src: "V martial-arts.md" }
+};
+var AIMED_AREAS = {
+  head: "Damage that gets through head armour is doubled (tripled with Cracked Skull).",
+  heldItem: "Any damage through body armour makes the target drop one held item of your choice.",
+  leg: "Any damage through body armour gives Broken Leg, if they have an unbroken leg left."
+};
+
 // owlbear-extension/src/attackRelay.js
 var HELLO_CHANNEL = "codelock.atk/hello";
 var LOADOUT_CHANNEL = "codelock.atk/loadouts";
@@ -4152,21 +4182,29 @@ var DECLARE_CHANNEL = "codelock.atk/declare";
 var RESULT_CHANNEL = "codelock.atk/result";
 var str = (v, max) => typeof v === "string" && v.length > 0 && v.length < max;
 var num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+var WEAPON_ACTIONS = ["attack", "aimed", "autofire", "suppress", "shell", "melee", "reload", "stow", "draw"];
+var TARGET_ACTIONS = ["attack", "aimed", "autofire", "melee", "grab", "choke", "throwPerson", "throwObject", "humanShield", "stabilize", "martial"];
+var ACTION_IDS = [...Object.keys(ACTIONS), "other"];
+var needsWeapon = (id) => WEAPON_ACTIONS.includes(id);
+var needsTarget = (id) => TARGET_ACTIONS.includes(id);
 function cleanDeclaration(d) {
   if (!d || typeof d !== "object") return null;
   const action = d.action ?? "attack";
-  if (!["attack", "reload", "other"].includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
+  if (!ACTION_IDS.includes(action) || !str(d.fromItemId, 100) || !str(d.declId, 100)) return null;
   const out = { declId: d.declId, action, fromItemId: d.fromItemId };
   if (action === "other") {
     if (!str(d.note, 200)) return null;
     out.note = d.note;
     return out;
   }
-  if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
-  out.weaponIdx = d.weaponIdx;
-  if (action === "reload") return out;
-  if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
-  out.toItemId = d.toItemId;
+  if (needsWeapon(action)) {
+    if (!Number.isInteger(d.weaponIdx) || d.weaponIdx < 0 || d.weaponIdx > 7) return null;
+    out.weaponIdx = d.weaponIdx;
+  }
+  if (needsTarget(action)) {
+    if (!str(d.toItemId, 100) || d.toItemId === d.fromItemId) return null;
+    out.toItemId = d.toItemId;
+  }
   if (d.roll !== void 0) {
     if (!num(d.roll, -30, 60)) return null;
     out.roll = d.roll;
@@ -4176,6 +4214,19 @@ function cleanDeclaration(d) {
     out.dmgTotal = d.dmgTotal;
   }
   if (d.dmgCrit !== void 0) out.dmgCrit = d.dmgCrit === true;
+  if (action === "aimed") {
+    if (!Object.keys(AIMED_AREAS).includes(d.area)) return null;
+    out.area = d.area;
+  }
+  if (action === "hold" && d.inner !== void 0) {
+    if (!ACTIONS[d.inner]) return null;
+    out.inner = d.inner;
+  }
+  if (action === "martial") {
+    if (!/^[a-z_]{1,60}$/.test(d.move ?? "")) return null;
+    out.move = d.move;
+  }
+  if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;
   return out;
 }
 
@@ -5467,13 +5518,12 @@ function startAttacks(bridge) {
         };
         if (d.action === "other") msg.note = d.note;
         else {
-          msg.weaponIdx = d.weaponIdx;
-          if (d.action === "attack") {
+          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
+          if (d.toItemId) {
             if (!to) return;
             const dpi = await lib_default.scene.grid.getDpi();
             msg.toItemId = d.toItemId;
             msg.meters = rangeReadout(from.position, to.position, dpi).meters;
-            for (const k of ["roll", "dmgTotal", "dmgCrit"]) if (d[k] !== void 0) msg[k] = d[k];
           }
         }
         lastFrom.set(sender.id, now);
@@ -5662,7 +5712,9 @@ function startClient(role, onStatus = () => {
 
 // owlbear-extension/src/hpbars.js
 var TAG4 = "com.codelock.gm/hpbar";
-var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
+var z = 0;
+var nextZ = () => z++;
+var rect = (r, color, opacity, edge) => buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillColor(color).fillOpacity(opacity).strokeColor(edge ?? color).strokeOpacity(edge ? 1 : 0).strokeWidth(2).layer("ATTACHMENT").zIndex(nextZ()).locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
 var K2 = 0.5523;
 var ring3 = (a, width, opacity) => {
   const { cx, cy, r } = a, k = r * K2;
@@ -5673,9 +5725,10 @@ var ring3 = (a, width, opacity) => {
     [Command.CUBIC, cx - r, cy - k, cx - k, cy - r, cx, cy - r],
     [Command.CUBIC, cx + k, cy - r, cx + r, cy - k, cx + r, cy],
     [Command.CLOSE]
-  ]).layer("ATTACHMENT").locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
+  ]).layer("ATTACHMENT").zIndex(nextZ()).locked(true).disableHit(true).metadata({ [TAG4]: true }).build();
 };
 function healthItems(tracked) {
+  z = Date.now();
   const out = [];
   for (const a of planAuras(tracked)) out.push(ring3(a, Math.max(10, a.r * 0.22), 0.22), ring3(a, Math.max(4, a.r * 0.08), 0.95));
   for (const b of planHpBars(tracked)) {
