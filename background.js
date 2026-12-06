@@ -4223,7 +4223,7 @@ function cleanDeclaration(d) {
     out.inner = d.inner;
   }
   if (action === "martial") {
-    if (!/^[a-z_]{1,60}$/.test(d.move ?? "")) return null;
+    if (!/^[a-z_.]{1,60}$/.test(d.move ?? "")) return null;
     out.move = d.move;
   }
   if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;

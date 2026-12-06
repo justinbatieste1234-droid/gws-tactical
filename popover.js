@@ -4094,6 +4094,13 @@ function buildPath() {
 }
 var lib_default = OBR;
 
+// owlbear-extension/src/rules/wounds.js
+function woundPenalties(state) {
+  if (state === "seriously") return { checks: -2, move: 0 };
+  if (state === "mortally") return { checks: -4, move: -6 };
+  return { checks: 0, move: 0 };
+}
+
 // owlbear-extension/src/rules/actions.js
 var ACTIONS = {
   attack: { label: "Attack", cost: "action", needsTarget: true, rof: "weapon", src: "C p.168" },
@@ -4118,11 +4125,42 @@ var ACTIONS = {
   stabilize: { label: "Stabilize", cost: "action", needsTarget: true, src: "C p.222" },
   martial: { label: "Martial Arts special move", cost: "action", needsTarget: true, src: "V martial-arts.md" }
 };
+function actionAllowed(actionId, ctx = {}) {
+  const a = ACTIONS[actionId];
+  if (!a) return { ok: false, reason: "Unknown action." };
+  const { prone = false, movedThisTurn = false, grappling = false, weaponType = null, bullets = null, wound = null } = ctx;
+  if (a.requires === "prone" && !prone) return { ok: false, reason: "You are not Prone." };
+  if (a.requires === "moveAvailable" && !movedThisTurn) return { ok: false, reason: "Run needs a Move Action already taken this Turn." };
+  if (a.requires === "attackerInGrapple" && !grappling) return { ok: false, reason: "You must be the Attacker in a Grapple." };
+  if (a.bullets && bullets !== null && bullets < a.bullets) return { ok: false, reason: `Needs ${a.bullets} bullets in the clip.` };
+  if (actionId === "autofire" && !["smg", "assault_rifle", "heavy_smg", "rifle"].includes(weaponType)) return { ok: false, reason: "Only SMGs and assault rifles fire Autofire." };
+  if (actionId === "suppress" && !["smg", "assault_rifle", "heavy_smg", "rifle"].includes(weaponType)) return { ok: false, reason: "Suppressive Fire needs an SMG or assault rifle." };
+  if (actionId === "shell" && weaponType !== "shotgun") return { ok: false, reason: "Shotgun Shells need a shotgun." };
+  if (actionId === "aimed" && ["autofire", "shell"].includes(ctx.mode)) return { ok: false, reason: "No Aimed Shot with Autofire or Shotgun Shells." };
+  if (wound === "mortally" && actionId === "run") {
+  }
+  return { ok: true };
+}
+var AIMED_PENALTY = -8;
 var AIMED_AREAS = {
   head: "Damage that gets through head armour is doubled (tripled with Cracked Skull).",
   heldItem: "Any damage through body armour makes the target drop one held item of your choice.",
   leg: "Any damage through body armour gives Broken Leg, if they have an unbroken leg left."
 };
+var GRAPPLE_PENALTY = -2;
+var STABILIZE_DV = { lightly: 10, seriously: 13, mortally: 15 };
+var stabilizeDv = (wound) => STABILIZE_DV[wound] ?? null;
+var HOLD_BLOCKED = ["move", "run", "net"];
+var canHold = (innerActionId) => !HOLD_BLOCKED.includes(innerActionId) && !!ACTIONS[innerActionId] && ACTIONS[innerActionId].cost !== "move";
+function rollModifiers({ wound = null, grappling = false, aimed = false, concealed = false }) {
+  const mods = [];
+  const w = woundPenalties(wound).checks;
+  if (w) mods.push({ label: wound === "mortally" ? "Mortally Wounded" : "Seriously Wounded", value: w });
+  if (grappling) mods.push({ label: "Grappling", value: GRAPPLE_PENALTY });
+  if (aimed) mods.push({ label: "Aimed Shot", value: AIMED_PENALTY });
+  if (concealed) mods.push({ label: "Smoke / darkness / fog on target", value: -4 });
+  return { mods, total: mods.reduce((s, m) => s + m.value, 0) };
+}
 
 // owlbear-extension/src/attackRelay.js
 var HELLO_CHANNEL = "codelock.atk/hello";
@@ -4203,7 +4241,7 @@ function cleanDeclaration(d) {
     out.inner = d.inner;
   }
   if (action === "martial") {
-    if (!/^[a-z_]{1,60}$/.test(d.move ?? "")) return null;
+    if (!/^[a-z_.]{1,60}$/.test(d.move ?? "")) return null;
     out.move = d.move;
   }
   if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;
@@ -5490,52 +5528,97 @@ var esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;
 function startPlayerPanel(root) {
   let pcs = [], mine = [], payload = null, me = null, curId = null;
   let action = "attack", pcIdx = 0, wIdx = 0, target = null, meters = null;
+  let area = "head", inner = "run", moveId = "", moved = false, prone = false;
   let roll = "", dmg = "", crit = false, note = "", status = "";
   const sent = /* @__PURE__ */ new Set();
   const pinned = new URLSearchParams(location.search).has("item");
+  const AUTO = ["attack", "aimed", "autofire", "reload"];
+  const ROLLS = {
+    attack: "d10 roll",
+    aimed: "d10 roll",
+    autofire: "d10 roll",
+    melee: "d10 roll",
+    grab: "Grab roll (d10)",
+    throwObject: "Throw roll (d10)",
+    martial: "Martial Arts roll (d10)",
+    stabilize: "Medical Tech roll (d10)",
+    suppress: "Autofire roll (d10)",
+    grenade: "Throw roll (d10)"
+  };
+  const DMG_FOR = (a) => a === "autofire" ? "2d6" : ["attack", "aimed", "melee"].includes(a) ? "weapon" : null;
+  const rowOf = (id) => payload?.tables?.find((t) => t.id === id);
+  const martialMoves = () => rowOf("ma.core")?.rows ?? [];
+  const autofireDv = (typeId, m) => {
+    const t = rowOf("dv.autofire"), i = payload?.bands?.findIndex((b) => m <= b.max);
+    const row = t?.rows?.find((r) => typeId === "smg" ? r.label === "SMG" : r.label === "Assault Rifle");
+    const v = row && i >= 0 ? row.cells[i] : null;
+    return Number.isInteger(v) ? v : null;
+  };
+  const ctxFor = (pc, w) => ({
+    prone,
+    movedThisTurn: moved,
+    grappling: !!pc?.grappling,
+    weaponType: w?.typeId ?? null,
+    wound: pc?.wound ?? null,
+    bullets: w?.ammo ? parseInt(String(w.ammo).split("/")[0], 10) : null,
+    mode: action
+  });
   const calc = () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
-    const dv = w && !w.melee && meters != null ? dvFromPayload(payload, w.typeId, meters) : null;
+    const a = ACTIONS[action];
+    const mods = rollModifiers({ wound: pc?.wound ?? null, grappling: !!pc?.grappling, aimed: action === "aimed" });
     const rollN = roll === "" ? null : Number(roll);
-    const total = w && Number.isFinite(rollN) && Number.isFinite(w.cn) ? w.cn + rollN : null;
+    const total = w && Number.isFinite(rollN) && Number.isFinite(w.cn) ? w.cn + rollN + mods.total : null;
+    let dv = null;
+    if (w && meters != null && !w.melee) dv = action === "autofire" ? autofireDv(w.typeId, meters) : ["attack", "aimed"].includes(action) ? dvFromPayload(payload, w.typeId, meters)?.dv ?? null : null;
     const hit = total != null && dv != null ? total > dv : null;
-    const preview = action !== "attack" || !w ? "" : w.melee ? total != null ? `CN ${w.cn} + ${rollN} = ${total} (the defender rolls Evasion)` : "" : total != null ? `CN ${w.cn} + ${rollN} = ${total}${dv != null ? ` vs DV ${dv} \u2192 ${hit ? "HIT" : "MISS"}` : " (range DV unknown; the GM will check)"}` : "";
-    const showDmg = !!w && (w.melee || hit !== false);
-    return { pc, w, preview, showDmg };
+    const modTxt = mods.mods.length ? ` (${mods.mods.map((m) => `${m.label} ${m.value}`).join(", ")})` : "";
+    let preview = "";
+    if (["attack", "aimed", "autofire"].includes(action) && w) {
+      preview = w.melee ? total != null ? `CN ${w.cn} + ${rollN}${modTxt} = ${total} (the defender rolls Evasion)` : "" : total != null ? `CN ${w.cn} + ${rollN}${modTxt} = ${total}${dv != null ? ` vs DV ${dv} \u2192 ${hit ? action === "autofire" ? `HIT, x${Math.max(1, Math.min(total - dv, w.typeId === "smg" ? 3 : 4))}` : "HIT" : "MISS"}` : " (range DV unknown; the GM will check)"}` : "";
+    } else if (action === "melee" && w && total != null) preview = `CN ${w.cn} + ${rollN}${modTxt} = ${total} (the defender rolls Evasion)`;
+    else if (action === "stabilize") preview = `DV ${stabilizeDv("lightly")} Lightly, ${stabilizeDv("seriously")} Seriously, ${stabilizeDv("mortally")} Mortally Wounded target.`;
+    const allowed = a ? actionAllowed(action, ctxFor(pc, w)) : { ok: true };
+    const showDmg = !!DMG_FOR(action) && !!w && (action === "autofire" ? hit !== false : w.melee || hit !== false);
+    return { pc, w, a, preview, showDmg, allowed, dmgNotation: action === "autofire" ? "2d6" : w?.dmg };
   };
   let shownDmg = false;
   const render = () => {
-    const { pc, w, preview, showDmg } = calc();
+    const { pc, w, a, preview, showDmg, allowed, dmgNotation } = calc();
     shownDmg = showDmg;
     if (!pc) {
       root.innerHTML = '<div class="sub">No player characters are linked yet. The GM links tokens in the tracker.</div>';
       return;
     }
-    const btn = (id, label) => `<button type="button" data-act="${id}" class="${action === id ? "action" : ""}">${label}</button>`;
+    const needT = needsTarget(action);
+    const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
+    const mm = martialMoves().find((r) => r.id === moveId) ?? martialMoves()[0];
+    if (action === "martial" && mm && moveId !== mm.id) moveId = mm.id;
     root.innerHTML = `
       ${mine.length > 1 ? `<div class="label">Acting as</div><div class="chips">${mine.map((p, i) => `<button type="button" data-pc="${i}" class="${i === pcIdx ? "action" : ""}">${esc(p.name)}${p.own ? " (you)" : ""}</button>`).join("")}</div>` : `<div class="label">${esc(pc.name)}</div>`}
-      <div class="grid tabs">${btn("attack", "Attack")}${btn("reload", "Reload")}${btn("other", "Other")}</div>
-      ${action !== "other" ? `<select id="weapon">${pc.weapons.map((x, i) => `<option value="${i}" ${i === wIdx ? "selected" : ""}>${esc(x.name)} \xB7 ${esc(x.dmg)}${x.ammo ? " \xB7 " + esc(x.ammo) : ""}</option>`).join("")}</select>` : ""}
-      ${action === "attack" ? `
-        <div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>
-        <div class="prow"><input id="roll" type="number" inputmode="numeric" placeholder="d10 roll" value="${esc(roll)}" aria-label="Your d10 roll">
-          <button type="button" id="rollbtn">Roll d10</button></div>
-        <div class="sub" id="preview">${esc(preview)}</div>
-        ${showDmg ? `<div class="prow"><input id="dmg" type="number" inputmode="numeric" placeholder="damage" value="${esc(dmg)}" aria-label="Damage total">
-          <button type="button" id="dmgbtn">Roll ${esc(w.dmg)}</button></div>
-          <label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}` : ""}
-      ${action === "other" ? `<input id="note" type="text" maxlength="200" placeholder="What are you doing?" value="${esc(note)}">` : ""}
-      <button type="button" id="send" class="action wide">Send to GM</button>
+      <div class="label">Action</div>
+      <select id="act" aria-label="Action">${Object.entries(ACTIONS).map(([id, x]) => opt(id, `${x.label}${x.cost === "move" ? " (Move)" : x.cost === "free" ? " (free)" : ""}`, id === action)).join("")}${opt("other", "Something else\u2026", action === "other")}</select>
+      ${!allowed.ok ? `<div class="sub warn">${esc(allowed.reason)}</div>` : ""}
+      ${a && a.src ? `<div class="sub">${esc(a.src)}${AUTO.includes(action) ? "" : " \xB7 the GM applies the result"}</div>` : ""}
+      ${needsWeapon(action) ? `<select id="weapon" aria-label="Weapon">${pc.weapons.map((x, i) => opt(i, `${x.name} \xB7 ${x.dmg}${x.ammo ? " \xB7 " + x.ammo : ""}`, i === wIdx)).join("")}</select>` : ""}
+      ${action === "aimed" ? `<select id="area" aria-label="Aim at">${Object.keys(AIMED_AREAS).map((k) => opt(k, k === "heldItem" ? "Held item" : k[0].toUpperCase() + k.slice(1), k === area)).join("")}</select><div class="sub">${esc(AIMED_AREAS[area])}</div>` : ""}
+      ${action === "hold" ? `<select id="inner" aria-label="Held action">${Object.entries(ACTIONS).filter(([id]) => canHold(id) && id !== "hold").map(([id, x]) => opt(id, x.label, id === inner)).join("")}</select>` : ""}
+      ${action === "martial" ? martialMoves().length ? `<select id="move" aria-label="Move">${martialMoves().map((r) => opt(r.id, `${r.label} \xB7 DV ${r.cells[0]}`, r.id === moveId)).join("")}</select>
+        <div class="sub">${esc(mm?.cells?.[1] ?? "")}</div><div class="sub">${esc(mm?.cells?.[2] ?? "")}</div>` : '<div class="sub">The martial arts list comes from your GM. Open the rules panel once to load it.</div>' : ""}
+      ${action === "run" ? `<label class="crit"><input type="checkbox" id="moved" ${moved ? "checked" : ""}> I already took a Move Action this Turn</label>` : ""}
+      ${action === "getUp" ? `<label class="crit"><input type="checkbox" id="prone" ${prone ? "checked" : ""}> I am Prone</label>` : ""}
+      ${needT ? `<div class="sub">${target ? `Target: ${esc(target.name)}${meters != null ? ` \xB7 ${meters} m` : ""}` : "Select your target token on the map."}</div>` : ""}
+      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="number" inputmode="numeric" placeholder="${esc(ROLLS[action])}" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}">
+          <button type="button" id="rollbtn">Roll d10</button></div>` : ""}
+      ${preview ? `<div class="sub" id="preview">${esc(preview)}</div>` : '<div class="sub" id="preview"></div>'}
+      ${showDmg ? `<div class="prow"><input id="dmg" type="number" inputmode="numeric" placeholder="${action === "autofire" ? "base 2d6 (the tracker multiplies)" : "damage"}" value="${esc(dmg)}" aria-label="Damage total">
+          <button type="button" id="dmgbtn">Roll ${esc(dmgNotation ?? "")}</button></div>
+          <label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>` : ""}
+      ${["other", "hold", "shell", "grenade", "throwObject"].includes(action) ? `<input id="note" type="text" maxlength="150" placeholder="${action === "other" ? "What are you doing?" : "Anything the GM should know (optional)"}" value="${esc(note)}">` : ""}
+      <button type="button" id="send" class="action wide" ${allowed.ok ? "" : "disabled"}>Send to GM</button>
       ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
       <div class="sub" id="pstatus">${esc(status)}</div>`;
     const $ = (id) => root.querySelector("#" + id);
-    root.querySelectorAll("[data-act]").forEach((b) => {
-      b.onclick = () => {
-        action = b.dataset.act;
-        status = "";
-        render();
-      };
-    });
     root.querySelectorAll("[data-pc]").forEach((b) => {
       b.onclick = () => {
         pcIdx = +b.dataset.pc;
@@ -5547,8 +5630,35 @@ function startPlayerPanel(root) {
         refreshTarget();
       };
     });
+    $("act").onchange = (e) => {
+      action = e.target.value;
+      status = "";
+      roll = "";
+      dmg = "";
+      wIdx = 0;
+      render();
+    };
     if ($("weapon")) $("weapon").onchange = (e) => {
       wIdx = +e.target.value;
+      render();
+    };
+    if ($("area")) $("area").onchange = (e) => {
+      area = e.target.value;
+      render();
+    };
+    if ($("inner")) $("inner").onchange = (e) => {
+      inner = e.target.value;
+    };
+    if ($("move")) $("move").onchange = (e) => {
+      moveId = e.target.value;
+      render();
+    };
+    if ($("moved")) $("moved").onchange = (e) => {
+      moved = e.target.checked;
+      render();
+    };
+    if ($("prone")) $("prone").onchange = (e) => {
+      prone = e.target.checked;
       render();
     };
     if ($("roll")) $("roll").oninput = (e) => {
@@ -5568,12 +5678,12 @@ function startPlayerPanel(root) {
       dmg = e.target.value;
     };
     if ($("dmgbtn")) $("dmgbtn").onclick = () => {
-      const r = rollNotation(w.dmg);
+      const r = rollNotation(dmgNotation);
       if (r) {
         dmg = String(r.total);
         crit = r.hasCrit;
         render();
-      } else status = `Type the damage: ${w.dmg} is not a dice roll.`;
+      } else status = `Type the damage: ${dmgNotation} is not a dice roll.`;
     };
     if ($("crit")) $("crit").onchange = (e) => {
       crit = e.target.checked;
@@ -5587,6 +5697,7 @@ function startPlayerPanel(root) {
   const send = async () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
     if (!pc) return;
+    if (!calc().allowed.ok) return;
     const declId = `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const msg = { declId, action, fromItemId: pc.itemId };
     if (action === "other") {
@@ -5596,23 +5707,35 @@ function startPlayerPanel(root) {
       }
       msg.note = note.trim().slice(0, 200);
     } else {
-      msg.weaponIdx = wIdx;
-      if (action === "attack") {
+      if (needsWeapon(action)) msg.weaponIdx = wIdx;
+      if (needsTarget(action)) {
         if (!target) {
           status = "Select a target token first.";
           return render();
         }
+        msg.toItemId = target.id;
+      }
+      if (ROLLS[action]) {
         if (roll === "" || !Number.isFinite(Number(roll))) {
           status = "Roll or type your d10 first.";
           return render();
         }
-        msg.toItemId = target.id;
         msg.roll = Number(roll);
-        if (dmg !== "" && Number.isFinite(Number(dmg))) {
-          msg.dmgTotal = Number(dmg);
-          msg.dmgCrit = crit;
-        }
       }
+      if (DMG_FOR(action) && dmg !== "" && Number.isFinite(Number(dmg))) {
+        msg.dmgTotal = Number(dmg);
+        msg.dmgCrit = crit;
+      }
+      if (action === "aimed") msg.area = area;
+      if (action === "hold") msg.inner = inner;
+      if (action === "martial") {
+        if (!moveId) {
+          status = "Pick a move first.";
+          return render();
+        }
+        msg.move = moveId;
+      }
+      if (note.trim() && ["hold", "shell", "grenade", "throwObject"].includes(action)) msg.note = note.trim().slice(0, 150);
     }
     await lib_default.broadcast.sendMessage(DECLARE_CHANNEL, msg, { destination: "REMOTE" });
     sent.add(declId);

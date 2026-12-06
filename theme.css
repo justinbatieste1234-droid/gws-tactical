@@ -69,3 +69,5 @@ input[type=search]{width:100%}
 label.crit{display:flex;align-items:center;gap:10px;min-height:44px;font:500 13px var(--mono);color:var(--text)}
 button.wide{width:100%}
 #rules{margin-top:12px}
+.warn{color:var(--amber)}
+#send[disabled]{opacity:.45}
