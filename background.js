@@ -393,6 +393,25 @@ var require_events = __commonJS({
   }
 });
 
+// owlbear-extension/src/coalesce.js
+function coalesce(fn, ms = 150) {
+  let last = 0, timer = null;
+  return (...a) => {
+    const wait = last + ms - Date.now();
+    if (wait <= 0) {
+      last = Date.now();
+      fn(...a);
+      return;
+    }
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      last = Date.now();
+      fn(...a);
+    }, wait);
+  };
+}
+
 // node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
@@ -4145,6 +4164,15 @@ function buildPath() {
 }
 var lib_default = OBR;
 
+// owlbear-extension/src/rules/wounds.js
+function woundState(hp, max) {
+  if (!Number.isFinite(hp) || !Number.isFinite(max) || max <= 0) return null;
+  if (hp < 1) return "mortally";
+  if (hp < Math.ceil(max / 2)) return "seriously";
+  if (hp < max) return "lightly";
+  return "healthy";
+}
+
 // owlbear-extension/src/rules/actions.js
 var ACTIONS = {
   attack: { label: "Attack", cost: "action", needsTarget: true, rof: "weapon", src: "C p.168" },
@@ -4265,7 +4293,7 @@ function planTurnMarkers(s, boundsById, { gm = false } = {}) {
     if (!b) continue;
     const kind = r.acted ? "done" : s.activeTeam === r.team ? "go" : null;
     if (!kind) continue;
-    out.push({ itemId: r.itemId, kind, x: b.min.x + b.width, y: b.min.y });
+    out.push({ itemId: r.itemId, kind, x: b.min.x + b.width, y: b.min.y, scale: Math.min(2, Math.max(0.8, (b.width || 150) / 150)) });
   }
   return out;
 }
@@ -4286,6 +4314,7 @@ var THEME = {
 
 // owlbear-extension/src/turn.js
 var TAG = "com.codelock.gm/turnmark";
+var BANNER_ID = "com.codelock.gm/turn-banner";
 var gmSet = null;
 var setTurnFromTracker = (msg) => {
   gmSet?.(msg);
@@ -4294,7 +4323,31 @@ function startTurn() {
   lib_default.onReady(async () => {
     const role = await lib_default.player.getRole();
     const gm = role === "GM";
-    let state = null, drawn = [], busy = false, again = false, lastTeam = null;
+    let state = null, drawn = [], busy = false, again = false, lastTeam = null, bannerOpen = false;
+    const syncBanner = async () => {
+      const want = !!state;
+      if (want === bannerOpen) return;
+      bannerOpen = want;
+      try {
+        if (want) await lib_default.popover.open({
+          id: BANNER_ID,
+          url: "/banner.html",
+          width: 360,
+          height: 64,
+          anchorReference: "POSITION",
+          anchorPosition: { left: Math.round(await lib_default.viewport.getWidth() / 2), top: 76 },
+          // below Owlbear's own top toolbar, never over it
+          anchorOrigin: { horizontal: "CENTER", vertical: "TOP" },
+          transformOrigin: { horizontal: "CENTER", vertical: "TOP" },
+          hidePaper: true,
+          disableClickAway: true,
+          marginThreshold: 0
+        });
+        else await lib_default.popover.close(BANNER_ID);
+      } catch {
+        bannerOpen = !want;
+      }
+    };
     async function redraw() {
       if (busy) {
         again = true;
@@ -4313,7 +4366,7 @@ function startTurn() {
         await Promise.all(items.map(async (i) => {
           bounds[i.id] = await lib_default.scene.items.getItemBounds([i.id]);
         }));
-        const out = planTurnMarkers(state, bounds, { gm }).map((m) => buildLabel().plainText(m.kind === "go" ? "GO" : "\u2713").fontSize(m.kind === "go" ? 18 : 16).padding(4).fillColor(m.kind === "go" ? THEME.bg : THEME.dim).backgroundColor(m.kind === "go" ? THEME.cyan : THEME.card).backgroundOpacity(m.kind === "go" ? 0.95 : 0.8).pointerHeight(0).position({ x: m.x, y: m.y }).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build());
+        const out = planTurnMarkers(state, bounds, { gm }).map((m) => buildLabel().plainText(m.kind === "go" ? "GO" : "\u2713").fontSize(Math.round((m.kind === "go" ? 18 : 16) * m.scale)).padding(4).fillColor(m.kind === "go" ? THEME.bg : THEME.dim).backgroundColor(m.kind === "go" ? THEME.cyan : THEME.card).backgroundOpacity(m.kind === "go" ? 0.95 : 0.8).pointerHeight(0).position({ x: m.x, y: m.y }).layer("TEXT").locked(true).disableHit(true).metadata({ [TAG]: true }).build());
         if (out.length) {
           drawn = out.map((i) => i.id);
           await lib_default.scene.local.addItems(out);
@@ -4339,6 +4392,7 @@ function startTurn() {
         });
       }
       lastTeam = next?.activeTeam ?? null;
+      syncBanner();
       redraw();
     }
     if (gm) {
@@ -4365,9 +4419,10 @@ function startTurn() {
       lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
       });
     }
-    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.items.onChange(coalesce(redraw));
     lib_default.scene.onReadyChange(redraw);
     redraw();
+    syncBanner();
   });
 }
 
@@ -4518,20 +4573,37 @@ function alliesOnly(stats2) {
   for (const [id, s] of Object.entries(stats2)) if (s.team === "player" && Number.isInteger(s.hp) && Number.isInteger(s.hpMax)) out[id] = { hp: s.hp, hpMax: s.hpMax };
   return out;
 }
+function woundsOf(stats2) {
+  const out = {};
+  for (const [id, s] of Object.entries(stats2)) {
+    const w = woundState(s.hp, s.hpMax);
+    if (w) out[id] = w;
+  }
+  return out;
+}
+var WOUND_VIEW = { healthy: { hp: 8, hpMax: 8 }, lightly: { hp: 6, hpMax: 8 }, seriously: { hp: 3, hpMax: 8 }, mortally: { hp: 1, hpMax: 8 } };
 
 // owlbear-extension/src/hpShare.js
 var HP_CHANNEL = "codelock.hp/allies";
+var WOUND_CHANNEL = "codelock.hp/wounds";
 function startHpShare() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
-    let timer = null, lastJson = "";
+    let timer = null, lastJson = "", lastWounds = "";
     const send = (force = false) => {
       const allies = alliesOnly(allStats());
       const j = JSON.stringify(allies);
-      if (!force && j === lastJson) return;
-      lastJson = j;
-      lib_default.broadcast.sendMessage(HP_CHANNEL, { allies }, { destination: "REMOTE" }).catch(() => {
-      });
+      if (force || j !== lastJson) {
+        lastJson = j;
+        lib_default.broadcast.sendMessage(HP_CHANNEL, { allies }, { destination: "REMOTE" }).catch(() => {
+        });
+      }
+      const wounds = woundsOf(allStats()), w = JSON.stringify(wounds);
+      if (force || w !== lastWounds) {
+        lastWounds = w;
+        lib_default.broadcast.sendMessage(WOUND_CHANNEL, { wounds }, { destination: "REMOTE" }).catch(() => {
+        });
+      }
     };
     onStats(() => {
       clearTimeout(timer);
@@ -4540,6 +4612,73 @@ function startHpShare() {
     lib_default.broadcast.onMessage(HELLO_CHANNEL, () => send(true));
     send(true);
   });
+}
+
+// owlbear-extension/src/rules/scale.js
+var METERS_PER_SQUARE = 2;
+var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
+
+// owlbear-extension/src/rules/ranges.js
+var SUPPRESSIVE_FIRE_M = 25;
+
+// owlbear-extension/src/rules/area.js
+var BLAST_HALF_WIDTH_SQUARES = 2;
+function shotgunSquare(origin, dir) {
+  const dx = Math.sign(dir.x), dy = Math.sign(dir.y);
+  if (!dx && !dy) return [];
+  const cells = [];
+  for (let i = 1; i <= 3; i++) {
+    for (let j = -1; j <= 1; j++) {
+      const fx = dx * i, fy = dy * i;
+      const sx = dy === 0 ? 0 : dx === 0 ? j : 0;
+      const sy = dx === 0 ? 0 : dy === 0 ? j : 0;
+      cells.push({ x: origin.x + fx + sx, y: origin.y + fy + sy });
+    }
+  }
+  return dx !== 0 && dy !== 0 ? diagonalSquare(origin, dx, dy) : cells;
+}
+function diagonalSquare(origin, dx, dy) {
+  const cells = [];
+  for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) cells.push({ x: origin.x + dx * i, y: origin.y + dy * j });
+  return cells;
+}
+var stepToward = (a, b) => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) });
+
+// owlbear-extension/src/rules/overlayPlan.js
+var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
+var cellCentre = (cell, dpi) => ({ x: (cell.x + 0.5) * dpi, y: (cell.y + 0.5) * dpi });
+var cellDistance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+function rangeReadout(posA, posB, dpi, bands = null) {
+  const squares = cellDistance(cellOf(posA, dpi), cellOf(posB, dpi));
+  const meters = squaresToMeters(squares);
+  const i = bands ? bands.findIndex((b) => meters <= b.max) : -1;
+  return { squares, meters, band: i < 0 ? null : bands[i].id };
+}
+function squareRect(posCentre, radiusSquares, dpi) {
+  const c = cellCentre(cellOf(posCentre, dpi), dpi);
+  const side = (2 * radiusSquares + 1) * dpi;
+  return { x: c.x - side / 2, y: c.y - side / 2, width: side, height: side };
+}
+var suppressionRadiusSquares = () => Math.floor(SUPPRESSIVE_FIRE_M / 2);
+var blastRadiusSquares = () => BLAST_HALF_WIDTH_SQUARES;
+function bandTone(bandIdx) {
+  if (bandIdx < 0) return "dim";
+  return ["green", "green", "cyan", "cyan", "amber", "amber", "danger", "danger"][bandIdx] ?? "danger";
+}
+function rangeCardLines(readout, bandLabel, dv) {
+  const lines = [`${readout.squares} sq  |  ${readout.meters} m`];
+  if (bandLabel) lines.push(`Band ${bandLabel} m`);
+  if (dv) lines.push(`${dv.label}: DV ${dv.dv}`);
+  return lines;
+}
+
+// owlbear-extension/src/cells.js
+function cellsMessage(items, dpi) {
+  const cells = (items ?? []).filter((i) => i.metadata && HP_KEY in i.metadata && i.position && dpi > 0).slice(0, 100).map((i) => {
+    const c = cellOf(i.position, dpi);
+    return { id: i.id, x: c.x, y: c.y };
+  });
+  return { type: "token-cells", cells };
 }
 
 // owlbear-extension/src/placement.js
@@ -4608,64 +4747,6 @@ function planHpBars(tracked, fixedHeight) {
     });
   }
   return out;
-}
-
-// owlbear-extension/src/rules/scale.js
-var METERS_PER_SQUARE = 2;
-var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
-
-// owlbear-extension/src/rules/ranges.js
-var SUPPRESSIVE_FIRE_M = 25;
-
-// owlbear-extension/src/rules/area.js
-var BLAST_HALF_WIDTH_SQUARES = 2;
-function shotgunSquare(origin, dir) {
-  const dx = Math.sign(dir.x), dy = Math.sign(dir.y);
-  if (!dx && !dy) return [];
-  const cells = [];
-  for (let i = 1; i <= 3; i++) {
-    for (let j = -1; j <= 1; j++) {
-      const fx = dx * i, fy = dy * i;
-      const sx = dy === 0 ? 0 : dx === 0 ? j : 0;
-      const sy = dx === 0 ? 0 : dy === 0 ? j : 0;
-      cells.push({ x: origin.x + fx + sx, y: origin.y + fy + sy });
-    }
-  }
-  return dx !== 0 && dy !== 0 ? diagonalSquare(origin, dx, dy) : cells;
-}
-function diagonalSquare(origin, dx, dy) {
-  const cells = [];
-  for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) cells.push({ x: origin.x + dx * i, y: origin.y + dy * j });
-  return cells;
-}
-var stepToward = (a, b) => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) });
-
-// owlbear-extension/src/rules/overlayPlan.js
-var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
-var cellCentre = (cell, dpi) => ({ x: (cell.x + 0.5) * dpi, y: (cell.y + 0.5) * dpi });
-var cellDistance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-function rangeReadout(posA, posB, dpi, bands = null) {
-  const squares = cellDistance(cellOf(posA, dpi), cellOf(posB, dpi));
-  const meters = squaresToMeters(squares);
-  const i = bands ? bands.findIndex((b) => meters <= b.max) : -1;
-  return { squares, meters, band: i < 0 ? null : bands[i].id };
-}
-function squareRect(posCentre, radiusSquares, dpi) {
-  const c = cellCentre(cellOf(posCentre, dpi), dpi);
-  const side = (2 * radiusSquares + 1) * dpi;
-  return { x: c.x - side / 2, y: c.y - side / 2, width: side, height: side };
-}
-var suppressionRadiusSquares = () => Math.floor(SUPPRESSIVE_FIRE_M / 2);
-var blastRadiusSquares = () => BLAST_HALF_WIDTH_SQUARES;
-function bandTone(bandIdx) {
-  if (bandIdx < 0) return "dim";
-  return ["green", "green", "cyan", "cyan", "amber", "amber", "danger", "danger"][bandIdx] ?? "danger";
-}
-function rangeCardLines(readout, bandLabel, dv) {
-  const lines = [`${readout.squares} sq  |  ${readout.meters} m`];
-  if (bandLabel) lines.push(`Band ${bandLabel} m`);
-  if (dv) lines.push(`${dv.label}: DV ${dv.dv}`);
-  return lines;
 }
 
 // owlbear-extension/src/rules/tablesClient.js
@@ -4836,7 +4917,7 @@ function startOverlay() {
       }
     }
     lib_default.player.onChange(redraw);
-    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.items.onChange(coalesce(redraw));
     lib_default.scene.onReadyChange(redraw);
     window.addEventListener("storage", redraw);
     redraw();
@@ -5513,7 +5594,7 @@ async function boundsOf(id) {
 }
 function valid(fx) {
   const ok = (v) => typeof v === "string" && v.length > 0 && v.length < 100;
-  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean") && (fx.crit === void 0 || typeof fx.crit === "boolean");
+  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean") && (fx.crit === void 0 || typeof fx.crit === "boolean") && (fx.dmg === void 0 || Number.isInteger(fx.dmg) && fx.dmg >= 0 && fx.dmg <= 999);
 }
 var clamp012 = (v) => Math.max(0, Math.min(1, v));
 var ease = (k) => 1 - (1 - k) * (1 - k);
@@ -5601,6 +5682,26 @@ function meleeFrames(to, rt, hit, crit) {
   };
   return { kinds, frame, ms: 620 };
 }
+async function floatNumber(at, rt, fx) {
+  const text = fx.hit === false ? "MISS" : Number.isInteger(fx.dmg) ? fx.crit ? `CRIT \u2212${fx.dmg}` : `\u2212${fx.dmg}` : null;
+  if (!text) return;
+  const colour = fx.hit === false ? GREY2 : fx.crit ? YELLOW2 : THEME.danger;
+  const item = buildLabel().plainText(text).fontSize(Math.round(Math.max(22, Math.min(40, rt * 0.7)) * (fx.crit ? 1.3 : 1))).padding(2).fillColor(colour).backgroundOpacity(0).pointerHeight(0).position({ x: at.x, y: at.y - rt }).layer("TEXT").locked(true).disableHit(true).build();
+  await lib_default.scene.local.addItems([item]);
+  try {
+    const steps = Math.round(1500 / FRAME_MS);
+    for (let n = 1; n <= steps; n++) {
+      await sleep(FRAME_MS);
+      const k = n / steps;
+      await lib_default.scene.local.updateItems([item.id], (d) => {
+        d[0].position.y = at.y - rt - ease(k) * rt * 1.4;
+        d[0].text.style.fillOpacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      });
+    }
+  } finally {
+    await lib_default.scene.local.deleteItems([item.id]);
+  }
+}
 async function playAttack(fx) {
   if (!valid(fx) || active >= MAX_ACTIVE) return;
   if (!await lib_default.scene.isReady()) return;
@@ -5611,7 +5712,7 @@ async function playAttack(fx) {
     const crit = fx.crit === true;
     const rt = Math.max(8, Math.min(t.width, t.height) / 2), ra = Math.max(8, Math.min(a.width, a.height) / 2);
     const tl = fx.kind === "ranged" ? rangedFrames(centre(a), centre(t), ra, rt, fx.hit, crit) : meleeFrames(centre(t), rt, fx.hit, crit);
-    await timeline(tl.kinds, tl.frame, tl.ms);
+    await Promise.all([timeline(tl.kinds, tl.frame, tl.ms), sleep(Math.round(tl.ms * 0.45)).then(() => floatNumber(centre(t), rt, fx))]);
   } catch {
   } finally {
     active--;
@@ -5628,9 +5729,59 @@ async function announceAttack(fx) {
   if (!valid(fx)) return;
   playAttack(fx);
   try {
-    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit, ...fx.crit === true ? { crit: true } : {} }, { destination: "REMOTE" });
+    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit, ...fx.crit === true ? { crit: true } : {}, ...Number.isInteger(fx.dmg) ? { dmg: fx.dmg } : {} }, { destination: "REMOTE" });
   } catch {
   }
+}
+
+// owlbear-extension/src/rollPlan.js
+function rollLine(r) {
+  const chain = (dice) => dice?.length > 1 ? dice.join(dice[0] === 10 ? " + " : " + ") : null;
+  const parts = [r.who, r.label];
+  if (Number.isFinite(r.roll)) parts.push(`d10 ${chain(r.rollDice) ? `${chain(r.rollDice)} = ${r.roll}` : r.roll}${r.rollDice?.length > 1 && r.rollDice[0] === 10 ? " (exploded)" : ""}`);
+  if (Number.isFinite(r.dmgTotal)) parts.push(`damage ${chain(r.dmgDice) ? `${chain(r.dmgDice)} = ${r.dmgTotal}` : r.dmgTotal}${r.dmgCrit ? " CRIT" : ""}`);
+  if (r.typed) parts.push("typed \u270E");
+  return parts.filter(Boolean).join(" \xB7 ");
+}
+function cleanRoll(d) {
+  const s = (v, n) => typeof v === "string" && v.length > 0 && v.length <= n ? v : null;
+  const ints = (a) => Array.isArray(a) && a.length <= 20 && a.every((n) => Number.isInteger(n) && n >= -20 && n <= 99) ? a : void 0;
+  if (!d || !s(d.who, 60)) return null;
+  return {
+    who: d.who,
+    label: s(d.label, 40) ?? "",
+    roll: Number.isInteger(d.roll) ? d.roll : void 0,
+    rollDice: ints(d.rollDice),
+    dmgTotal: Number.isInteger(d.dmgTotal) ? d.dmgTotal : void 0,
+    dmgDice: ints(d.dmgDice),
+    dmgCrit: d.dmgCrit === true,
+    typed: d.typed === true
+  };
+}
+
+// owlbear-extension/src/rollLog.js
+var ROLL_CHANNEL = "codelock.roll/log";
+var ROLL_LOG_KEY = "codelock.rolllog";
+var KEEP = 12;
+function readLog() {
+  try {
+    return JSON.parse(localStorage.getItem(ROLL_LOG_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+function startRollLog() {
+  lib_default.onReady(() => {
+    lib_default.broadcast.onMessage(ROLL_CHANNEL, (ev) => {
+      const r = cleanRoll(ev.data);
+      if (!r) return;
+      const line = rollLine(r);
+      localStorage.setItem(ROLL_LOG_KEY, JSON.stringify([...readLog(), line].slice(-KEEP)));
+      window.dispatchEvent(new Event("storage"));
+      lib_default.notification.show(line, "DEFAULT").catch(() => {
+      });
+    });
+  });
 }
 
 // owlbear-extension/src/attacks.js
@@ -5707,6 +5858,14 @@ function startAttacks(bridge) {
         lastFrom.set(sender.id, now);
         bridge.send(msg);
         tell(sender.id, d.declId, "Delivered. Waiting for the GM to confirm\u2026", "delivered");
+        if (d.roll !== void 0) {
+          lib_default.broadcast.sendMessage(
+            ROLL_CHANNEL,
+            { who: pc.name, label: ACTIONS[d.action]?.label ?? d.action, roll: d.roll, rollDice: d.rollDice, dmgTotal: d.dmgTotal, dmgDice: d.dmgDice, dmgCrit: d.dmgCrit, typed: d.typed },
+            { destination: "ALL" }
+          ).catch(() => {
+          });
+        }
       } catch {
       }
     });
@@ -5804,9 +5963,22 @@ function startClient(role, onStatus = () => {
       bridge.send(reply.type === "selection" ? reply : { type: "selection", items: [] });
     });
     const filter = createChangeFilter();
+    let lastCells = "";
+    const sendCells = coalesce(async (items) => {
+      try {
+        const m = cellsMessage(items, await lib_default.scene.grid.getDpi());
+        const key = JSON.stringify(m.cells);
+        if (key !== lastCells) {
+          lastCells = key;
+          bridge.send(m);
+        }
+      } catch {
+      }
+    }, 250);
     const watchScene = () => lib_default.scene.items.onChange((items) => {
       const event = filter(items);
       if (event) bridge.send(event);
+      if (role === "background") sendCells(items);
     });
     let unwatch = await lib_default.scene.isReady() ? watchScene() : null;
     lib_default.scene.onReadyChange((ready) => {
@@ -5952,7 +6124,7 @@ function startHpBars() {
       }
     }
     onStats(redraw);
-    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.items.onChange(coalesce(redraw));
     lib_default.scene.onReadyChange(redraw);
     redraw();
   });
@@ -5964,6 +6136,21 @@ var SIDE_KEY = "codelock.card.side";
 var cardSide = () => localStorage.getItem(SIDE_KEY) === "left" ? "left" : "right";
 async function openCard(itemId = "") {
   const [vw, vh] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+  if (vw < 640) {
+    await lib_default.popover.open({
+      id: CARD_ID,
+      url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(itemId)}`,
+      width: vw,
+      height: Math.min(520, Math.round(vh * 0.78)),
+      disableClickAway: true,
+      marginThreshold: 0,
+      anchorReference: "POSITION",
+      anchorPosition: { left: Math.round(vw / 2), top: vh },
+      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" }
+    });
+    return;
+  }
   const side = cardSide();
   const horizontal = side === "left" ? "LEFT" : "RIGHT";
   await lib_default.popover.open({
@@ -6018,12 +6205,64 @@ function startPlayerMenu() {
   });
 }
 
+// owlbear-extension/src/playerRing.js
+var ACTING_KEY = "codelock.acting";
+var TAG5 = "com.codelock.gm/movering";
+function startPlayerRing() {
+  lib_default.onReady(async () => {
+    if (await lib_default.player.getRole() === "GM") return;
+    let pcs = [], drawn = [], busy = false, again = false;
+    const redraw = async () => {
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
+      try {
+        if (drawn.length) {
+          await lib_default.scene.local.deleteItems(drawn);
+          drawn = [];
+        }
+        const id = localStorage.getItem(ACTING_KEY);
+        const pc = id ? pcs.find((p) => p.itemId === id) : null;
+        if (!pc || !Number.isInteger(pc.moveSquares) || !await lib_default.scene.isReady()) return;
+        const [t] = await lib_default.scene.items.getItems([id]);
+        if (!t) return;
+        const dpi = await lib_default.scene.grid.getDpi();
+        const c = cellCentre(cellOf(t.position, dpi), dpi), r = squareRect(c, pc.moveSquares, dpi);
+        const item = buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillOpacity(0.06).fillColor("#3fb950").strokeColor("#3fb950").strokeWidth(3).strokeDash([14, 10]).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG5]: true }).build();
+        drawn = [item.id];
+        await lib_default.scene.local.addItems([item]);
+      } catch {
+      } finally {
+        busy = false;
+        if (again) {
+          again = false;
+          redraw();
+        }
+      }
+    };
+    lib_default.broadcast.onMessage(LOADOUT_CHANNEL, (ev) => {
+      if (Array.isArray(ev.data?.pcs)) {
+        pcs = ev.data.pcs;
+        redraw();
+      }
+    });
+    window.addEventListener("storage", (e) => {
+      if (!e.key || e.key === ACTING_KEY) redraw();
+    });
+    lib_default.scene.items.onChange(coalesce(redraw));
+    lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
+    });
+  });
+}
+
 // owlbear-extension/src/allyBars.js
 function startAllyBars() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "PLAYER") return;
     const me = await lib_default.player.getId();
-    let pcs = [], allies = {}, drawn = [], busy = false, again = false;
+    let pcs = [], allies = {}, wounds = {}, drawn = [], busy = false, again = false;
     async function redraw() {
       if (busy) {
         again = true;
@@ -6035,15 +6274,19 @@ function startAllyBars() {
           await lib_default.scene.local.deleteItems(drawn);
           drawn = [];
         }
-        if (!pcs.length || !await lib_default.scene.isReady()) return;
-        const mine = new Set((await lib_default.scene.items.getItems(pcs.map((p) => p.itemId))).filter((i) => i.createdUserId === me).map((i) => i.id));
+        if (!await lib_default.scene.isReady()) return;
+        const mine = pcs.length ? new Set((await lib_default.scene.items.getItems(pcs.map((p) => p.itemId))).filter((i) => i.createdUserId === me).map((i) => i.id)) : /* @__PURE__ */ new Set();
         const hasBio = pcs.some((p) => p.bio && (p.playerId ? p.playerId === me : mine.has(p.itemId)));
-        if (!hasBio) return;
-        const ids = pcs.map((p) => p.itemId).filter((id) => allies[id]);
+        const ids = [.../* @__PURE__ */ new Set([...Object.keys(wounds), ...hasBio ? Object.keys(allies) : []])];
         const items = ids.length ? await lib_default.scene.items.getItems(ids) : [];
         if (!items.length) return;
         const bounds = await Promise.all(items.map((i) => lib_default.scene.items.getItemBounds([i.id])));
-        const out = healthItems(items.map((i, n) => ({ id: i.id, hp: allies[i.id].hp, hpMax: allies[i.id].hpMax, bounds: bounds[n] })));
+        const out = healthItems(items.map((i, n) => {
+          const exact = hasBio ? allies[i.id] : null;
+          const coarse = WOUND_VIEW[wounds[i.id]];
+          const v = exact ?? coarse;
+          return v ? { id: i.id, hp: v.hp, hpMax: v.hpMax, bounds: bounds[n] } : null;
+        }).filter(Boolean));
         if (out.length) {
           drawn = out.map((i) => i.id);
           await lib_default.scene.local.addItems(out);
@@ -6063,13 +6306,19 @@ function startAllyBars() {
         redraw();
       }
     });
+    lib_default.broadcast.onMessage(WOUND_CHANNEL, (ev) => {
+      if (ev.data && typeof ev.data.wounds === "object") {
+        wounds = ev.data.wounds;
+        redraw();
+      }
+    });
     lib_default.broadcast.onMessage(HP_CHANNEL, (ev) => {
       if (ev.data && typeof ev.data.allies === "object") {
         allies = ev.data.allies;
         redraw();
       }
     });
-    lib_default.scene.items.onChange(redraw);
+    lib_default.scene.items.onChange(coalesce(redraw));
     lib_default.scene.onReadyChange(redraw);
     lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
     });
@@ -6084,4 +6333,6 @@ startFx();
 startPlayerMenu();
 startAllyBars();
 startTurn();
+startRollLog();
+startPlayerRing();
 startConditionFx();

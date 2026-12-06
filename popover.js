@@ -4094,7 +4094,33 @@ function buildPath() {
 }
 var lib_default = OBR;
 
+// owlbear-extension/src/coalesce.js
+function coalesce(fn, ms = 150) {
+  let last = 0, timer = null;
+  return (...a) => {
+    const wait = last + ms - Date.now();
+    if (wait <= 0) {
+      last = Date.now();
+      fn(...a);
+      return;
+    }
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      last = Date.now();
+      fn(...a);
+    }, wait);
+  };
+}
+
 // owlbear-extension/src/rules/wounds.js
+function woundState(hp, max) {
+  if (!Number.isFinite(hp) || !Number.isFinite(max) || max <= 0) return null;
+  if (hp < 1) return "mortally";
+  if (hp < Math.ceil(max / 2)) return "seriously";
+  if (hp < max) return "lightly";
+  return "healthy";
+}
 function woundPenalties(state) {
   if (state === "seriously") return { checks: -2, move: 0 };
   if (state === "mortally") return { checks: -4, move: -6 };
@@ -4454,20 +4480,36 @@ function alliesOnly(stats2) {
   for (const [id, s] of Object.entries(stats2)) if (s.team === "player" && Number.isInteger(s.hp) && Number.isInteger(s.hpMax)) out[id] = { hp: s.hp, hpMax: s.hpMax };
   return out;
 }
+function woundsOf(stats2) {
+  const out = {};
+  for (const [id, s] of Object.entries(stats2)) {
+    const w = woundState(s.hp, s.hpMax);
+    if (w) out[id] = w;
+  }
+  return out;
+}
 
 // owlbear-extension/src/hpShare.js
 var HP_CHANNEL = "codelock.hp/allies";
+var WOUND_CHANNEL = "codelock.hp/wounds";
 function startHpShare() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
-    let timer = null, lastJson = "";
+    let timer = null, lastJson = "", lastWounds = "";
     const send = (force = false) => {
       const allies = alliesOnly(allStats());
       const j = JSON.stringify(allies);
-      if (!force && j === lastJson) return;
-      lastJson = j;
-      lib_default.broadcast.sendMessage(HP_CHANNEL, { allies }, { destination: "REMOTE" }).catch(() => {
-      });
+      if (force || j !== lastJson) {
+        lastJson = j;
+        lib_default.broadcast.sendMessage(HP_CHANNEL, { allies }, { destination: "REMOTE" }).catch(() => {
+        });
+      }
+      const wounds = woundsOf(allStats()), w = JSON.stringify(wounds);
+      if (force || w !== lastWounds) {
+        lastWounds = w;
+        lib_default.broadcast.sendMessage(WOUND_CHANNEL, { wounds }, { destination: "REMOTE" }).catch(() => {
+        });
+      }
     };
     onStats(() => {
       clearTimeout(timer);
@@ -4476,6 +4518,29 @@ function startHpShare() {
     lib_default.broadcast.onMessage(HELLO_CHANNEL, () => send(true));
     send(true);
   });
+}
+
+// owlbear-extension/src/rules/scale.js
+var METERS_PER_SQUARE = 2;
+var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
+
+// owlbear-extension/src/rules/overlayPlan.js
+var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
+var cellDistance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+function rangeReadout(posA, posB, dpi, bands = null) {
+  const squares = cellDistance(cellOf(posA, dpi), cellOf(posB, dpi));
+  const meters = squaresToMeters(squares);
+  const i = bands ? bands.findIndex((b) => meters <= b.max) : -1;
+  return { squares, meters, band: i < 0 ? null : bands[i].id };
+}
+
+// owlbear-extension/src/cells.js
+function cellsMessage(items, dpi) {
+  const cells = (items ?? []).filter((i) => i.metadata && HP_KEY in i.metadata && i.position && dpi > 0).slice(0, 100).map((i) => {
+    const c = cellOf(i.position, dpi);
+    return { id: i.id, x: c.x, y: c.y };
+  });
+  return { type: "token-cells", cells };
 }
 
 // owlbear-extension/src/placement.js
@@ -4510,20 +4575,6 @@ function planTokens(rows, centre2, dpi) {
     size: dpi,
     image: validImage(r.image)
   }));
-}
-
-// owlbear-extension/src/rules/scale.js
-var METERS_PER_SQUARE = 2;
-var squaresToMeters = (squares) => squares * METERS_PER_SQUARE;
-
-// owlbear-extension/src/rules/overlayPlan.js
-var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
-var cellDistance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-function rangeReadout(posA, posB, dpi, bands = null) {
-  const squares = cellDistance(cellOf(posA, dpi), cellOf(posB, dpi));
-  const meters = squaresToMeters(squares);
-  const i = bands ? bands.findIndex((b) => meters <= b.max) : -1;
-  return { squares, meters, band: i < 0 ? null : bands[i].id };
 }
 
 // owlbear-extension/src/rules/tips.js
@@ -4686,6 +4737,8 @@ var TIPS = {
     source: "vault zero-g-mechanics.md"
   }
 };
+var tip = (id) => TIPS[id] ?? null;
+var woundTipId = (state) => ["lightly", "seriously", "mortally"].includes(state) ? `wound.${state}` : null;
 
 // owlbear-extension/src/rules/tablesClient.js
 var REQUEST_CHANNEL = "codelock.rules/request";
@@ -5216,7 +5269,7 @@ async function boundsOf(id) {
 }
 function valid(fx) {
   const ok = (v) => typeof v === "string" && v.length > 0 && v.length < 100;
-  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean") && (fx.crit === void 0 || typeof fx.crit === "boolean");
+  return fx && ok(fx.fromId) && ok(fx.toId) && (fx.kind === "melee" || fx.kind === "ranged") && (fx.hit === null || typeof fx.hit === "boolean") && (fx.crit === void 0 || typeof fx.crit === "boolean") && (fx.dmg === void 0 || Number.isInteger(fx.dmg) && fx.dmg >= 0 && fx.dmg <= 999);
 }
 var clamp01 = (v) => Math.max(0, Math.min(1, v));
 var ease = (k) => 1 - (1 - k) * (1 - k);
@@ -5304,6 +5357,26 @@ function meleeFrames(to, rt, hit, crit) {
   };
   return { kinds, frame, ms: 620 };
 }
+async function floatNumber(at, rt, fx) {
+  const text = fx.hit === false ? "MISS" : Number.isInteger(fx.dmg) ? fx.crit ? `CRIT \u2212${fx.dmg}` : `\u2212${fx.dmg}` : null;
+  if (!text) return;
+  const colour = fx.hit === false ? GREY2 : fx.crit ? YELLOW2 : THEME.danger;
+  const item = buildLabel().plainText(text).fontSize(Math.round(Math.max(22, Math.min(40, rt * 0.7)) * (fx.crit ? 1.3 : 1))).padding(2).fillColor(colour).backgroundOpacity(0).pointerHeight(0).position({ x: at.x, y: at.y - rt }).layer("TEXT").locked(true).disableHit(true).build();
+  await lib_default.scene.local.addItems([item]);
+  try {
+    const steps = Math.round(1500 / FRAME_MS);
+    for (let n = 1; n <= steps; n++) {
+      await sleep(FRAME_MS);
+      const k = n / steps;
+      await lib_default.scene.local.updateItems([item.id], (d) => {
+        d[0].position.y = at.y - rt - ease(k) * rt * 1.4;
+        d[0].text.style.fillOpacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      });
+    }
+  } finally {
+    await lib_default.scene.local.deleteItems([item.id]);
+  }
+}
 async function playAttack(fx) {
   if (!valid(fx) || active >= MAX_ACTIVE) return;
   if (!await lib_default.scene.isReady()) return;
@@ -5314,7 +5387,7 @@ async function playAttack(fx) {
     const crit = fx.crit === true;
     const rt = Math.max(8, Math.min(t.width, t.height) / 2), ra = Math.max(8, Math.min(a.width, a.height) / 2);
     const tl = fx.kind === "ranged" ? rangedFrames(centre(a), centre(t), ra, rt, fx.hit, crit) : meleeFrames(centre(t), rt, fx.hit, crit);
-    await timeline(tl.kinds, tl.frame, tl.ms);
+    await Promise.all([timeline(tl.kinds, tl.frame, tl.ms), sleep(Math.round(tl.ms * 0.45)).then(() => floatNumber(centre(t), rt, fx))]);
   } catch {
   } finally {
     active--;
@@ -5324,8 +5397,19 @@ async function announceAttack(fx) {
   if (!valid(fx)) return;
   playAttack(fx);
   try {
-    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit, ...fx.crit === true ? { crit: true } : {} }, { destination: "REMOTE" });
+    await lib_default.broadcast.sendMessage(FX_CHANNEL, { fromId: fx.fromId, toId: fx.toId, kind: fx.kind, hit: fx.hit, ...fx.crit === true ? { crit: true } : {}, ...Number.isInteger(fx.dmg) ? { dmg: fx.dmg } : {} }, { destination: "REMOTE" });
   } catch {
+  }
+}
+
+// owlbear-extension/src/rollLog.js
+var ROLL_CHANNEL = "codelock.roll/log";
+var ROLL_LOG_KEY = "codelock.rolllog";
+function readLog() {
+  try {
+    return JSON.parse(localStorage.getItem(ROLL_LOG_KEY) ?? "[]");
+  } catch {
+    return [];
   }
 }
 
@@ -5403,6 +5487,14 @@ function startAttacks(bridge) {
         lastFrom.set(sender.id, now);
         bridge.send(msg);
         tell(sender.id, d.declId, "Delivered. Waiting for the GM to confirm\u2026", "delivered");
+        if (d.roll !== void 0) {
+          lib_default.broadcast.sendMessage(
+            ROLL_CHANNEL,
+            { who: pc.name, label: ACTIONS[d.action]?.label ?? d.action, roll: d.roll, rollDice: d.rollDice, dmgTotal: d.dmgTotal, dmgDice: d.dmgDice, dmgCrit: d.dmgCrit, typed: d.typed },
+            { destination: "ALL" }
+          ).catch(() => {
+          });
+        }
       } catch {
       }
     });
@@ -5500,9 +5592,22 @@ function startClient(role, onStatus = () => {
       bridge.send(reply.type === "selection" ? reply : { type: "selection", items: [] });
     });
     const filter = createChangeFilter();
+    let lastCells = "";
+    const sendCells = coalesce(async (items) => {
+      try {
+        const m = cellsMessage(items, await lib_default.scene.grid.getDpi());
+        const key = JSON.stringify(m.cells);
+        if (key !== lastCells) {
+          lastCells = key;
+          bridge.send(m);
+        }
+      } catch {
+      }
+    }, 250);
     const watchScene = () => lib_default.scene.items.onChange((items) => {
       const event = filter(items);
       if (event) bridge.send(event);
+      if (role === "background") sendCells(items);
     });
     let unwatch = await lib_default.scene.isReady() ? watchScene() : null;
     lib_default.scene.onReadyChange((ready) => {
@@ -5637,6 +5742,21 @@ var flipCardSide = () => {
 };
 async function openCard(itemId = "") {
   const [vw, vh] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+  if (vw < 640) {
+    await lib_default.popover.open({
+      id: CARD_ID,
+      url: `https://justinbatieste1234-droid.github.io/gws-tactical/popover.html?item=${encodeURIComponent(itemId)}`,
+      width: vw,
+      height: Math.min(520, Math.round(vh * 0.78)),
+      disableClickAway: true,
+      marginThreshold: 0,
+      anchorReference: "POSITION",
+      anchorPosition: { left: Math.round(vw / 2), top: vh },
+      anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+      transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" }
+    });
+    return;
+  }
   const side = cardSide();
   const horizontal = side === "left" ? "LEFT" : "RIGHT";
   await lib_default.popover.open({
@@ -5654,8 +5774,8 @@ async function openCard(itemId = "") {
 var full = 560;
 var collapsed = false;
 async function toggleCollapse() {
-  const vh = await lib_default.viewport.getHeight();
-  if (!collapsed) full = Math.max(300, Math.min(560, vh - 90));
+  const [vw, vh] = await Promise.all([lib_default.viewport.getWidth(), lib_default.viewport.getHeight()]);
+  if (!collapsed) full = Math.max(300, Math.min(vw < 640 ? 520 : 560, vw < 640 ? Math.round(vh * 0.78) : vh - 90));
   collapsed = !collapsed;
   try {
     await lib_default.popover.setHeight(CARD_ID, collapsed ? 58 : full);
@@ -5664,6 +5784,11 @@ async function toggleCollapse() {
   return collapsed;
 }
 async function closeCard() {
+  try {
+    localStorage.removeItem("codelock.acting");
+    window.dispatchEvent(new Event("storage"));
+  } catch {
+  }
   try {
     await lib_default.popover.close(CARD_ID);
   } catch {
@@ -5690,6 +5815,23 @@ function startPlayerPanel(root) {
     clearTimeout(pendingTimer);
   };
   const pinned = new URLSearchParams(location.search).has("item");
+  const TIP_FOR = {
+    attack: "dv.single",
+    aimed: "attack.aimed",
+    autofire: "dv.autofire",
+    suppress: "overlay.suppress",
+    shell: "action.shell",
+    grenade: "dv.thrown",
+    throwObject: "dv.thrown",
+    grab: "action.grab",
+    choke: "action.choke",
+    throwPerson: "action.throw",
+    hold: "action.hold",
+    run: "action.run",
+    reload: "action.reload",
+    stabilize: "action.stabilize",
+    martial: "action.martial"
+  };
   const AUTO = ["attack", "aimed", "autofire", "reload"];
   const ROLLS = {
     attack: "d10 roll",
@@ -5810,7 +5952,7 @@ function startPlayerPanel(root) {
     const lockedUI = phase === "sending" || phase === "delivered";
     const resultBanner = phase === "confirmed" ? `<div class="state ok">CONFIRMED \u2713 ${esc(phaseText)}</div>` : phase === "rejected" ? `<div class="state bad">REJECTED \xB7 ${esc(phaseText)}</div>` : phase === "timeout" ? `<div class="state bad">NOT DELIVERED \xB7 ${esc(phaseText)}</div>` : phase === "cancelled" ? `<div class="state">CANCELLED HERE \xB7 ${esc(phaseText)}</div>` : "";
     root.innerHTML = `
-      <div class="who"><b>${esc(pc.name)}</b>${pc.wound ? `<span class="woundtag">${esc(pc.wound[0].toUpperCase() + pc.wound.slice(1))} wounded</span>` : ""}${pc.grappling ? '<span class="woundtag">Grappling</span>' : ""}</div>
+      <div class="who"><b>${esc(pc.name)}</b>${pc.wound ? `<span class="woundtag" title="${esc(tip(woundTipId(pc.wound))?.text ?? "")}">${esc(pc.wound[0].toUpperCase() + pc.wound.slice(1))} wounded</span>` : ""}${pc.grappling ? '<span class="woundtag">Grappling</span>' : ""}</div>
       ${picker}
       ${resultBanner}
       ${steps(needT, rollOk, dmgOk)}
@@ -5826,6 +5968,7 @@ function startPlayerPanel(root) {
         <div class="grid"><button type="button" data-act="other" class="actbtn ${action === "other" ? "action" : ""}">Something else\u2026</button></div></div>` : ""}
       ${!allowed.ok ? `<div class="sub warn">${esc(allowed.reason)}</div>` : ""}
       ${a && a.src ? `<div class="sub">${esc(a.src)}${AUTO.includes(action) ? "" : " \xB7 the GM applies the result"}</div>` : ""}
+      ${tip(TIP_FOR[action]) ? `<details class="tipbox"><summary>? How this works</summary><div class="sub">${esc(tip(TIP_FOR[action]).text)}</div><div class="sub"><small>${esc(tip(TIP_FOR[action]).source)}</small></div></details>` : ""}
       ${needsWeapon(action) ? `<select id="weapon" aria-label="Weapon">${pc.weapons.map((x, i) => opt(i, `${x.name} \xB7 ${x.dmg}${x.ammo ? " \xB7 " + x.ammo : ""}`, i === wIdx)).join("")}</select>` : ""}
       ${action === "aimed" ? `<select id="area" aria-label="Aim at">${Object.keys(AIMED_AREAS).map((k) => opt(k, k === "heldItem" ? "Held item" : k[0].toUpperCase() + k.slice(1), k === area)).join("")}</select><div class="sub">${esc(AIMED_AREAS[area])}</div>` : ""}
       ${action === "hold" ? `<select id="inner" aria-label="Held action">${Object.entries(ACTIONS).filter(([id]) => canHold(id) && id !== "hold").map(([id, x]) => opt(id, x.label, id === inner)).join("")}</select>` : ""}
@@ -6058,6 +6201,10 @@ function startPlayerPanel(root) {
   async function refreshTarget() {
     const pc = mine[pcIdx];
     cands = [];
+    try {
+      pc ? localStorage.setItem("codelock.acting", pc.itemId) : localStorage.removeItem("codelock.acting");
+    } catch {
+    }
     if (!pc) {
       target = null;
       meters = null;
@@ -6210,17 +6357,42 @@ var onSel = (id, fn) => {
     if (items.length) fn(b, items);
   };
 };
+var toastTimer = null;
+var toast = (text, bad) => {
+  el.textContent = text;
+  el.classList.toggle("warn", !!bad);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove("warn");
+    el.textContent = "Connected to the GWS tracker.";
+  }, 5e3);
+};
 onSel("genenemy", (b, items) => {
   b.send({ type: "generate-request", ally: false, items });
-  el.textContent = `Generating ${items.length} enemy token(s)\u2026`;
+  toast(`Generating ${items.length} enemy token${items.length === 1 ? "" : "s"}\u2026`);
 });
 onSel("genally", (b, items) => {
   b.send({ type: "generate-request", ally: true, items });
-  el.textContent = `Generating ${items.length} ally token(s)\u2026`;
+  toast(`Generating ${items.length} ally token${items.length === 1 ? "" : "s"}\u2026`);
 });
 onSel("recsel", (b, items) => {
   b.send({ type: "mark-recurring", items });
-  el.textContent = "Marked as recurring (named tokens only).";
+  toast("Marked as recurring (named tokens only).");
+});
+var selBtns = ["genenemy", "genally", "editsel", "recsel"].map((id) => document.getElementById(id));
+var baseLabels = selBtns.map((b) => b.textContent);
+var selLabel = document.getElementById("sellabel");
+var paintSel = async () => {
+  const n = (await lib_default.player.getSelection() ?? []).length;
+  if (selLabel) selLabel.textContent = n ? `${n} token${n === 1 ? "" : "s"} selected` : "Select tokens on the map first";
+  selBtns.forEach((b, i) => {
+    b.disabled = !n;
+    b.textContent = n && i < 2 ? `${baseLabels[i]} (${n})` : baseLabels[i];
+  });
+};
+lib_default.onReady(() => {
+  lib_default.player.onChange(paintSel);
+  paintSel();
 });
 onSel("editsel", (_b, items) => lib_default.popover.open({ id: "com.codelock.gm/edit-panel", url: `https://justinbatieste1234-droid.github.io/gws-tactical/panel.html?item=${encodeURIComponent(items[0].id)}`, width: 320, height: 640 }));
 var turnEl = document.getElementById("turn");
@@ -6240,3 +6412,13 @@ var renderTurn = () => {
 };
 window.addEventListener("storage", renderTurn);
 renderTurn();
+var logEl = document.getElementById("rolllog");
+var renderLog = () => {
+  const l = readLog();
+  logEl.hidden = !l.length;
+  logEl.innerHTML = l.slice(-6).reverse().map((t) => `<div>${t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}</div>`).join("");
+};
+window.addEventListener("storage", (e) => {
+  if (!e.key || e.key === ROLL_LOG_KEY) renderLog();
+});
+renderLog();

@@ -104,3 +104,10 @@ button.wide{width:100%}
 button.state.wide{min-height:52px}
 .lockrow{display:flex;justify-content:space-between;align-items:center}
 .linkbtn{background:transparent;border:0;color:var(--amber);text-decoration:underline;min-height:44px}
+
+.rolllog{padding:6px 10px;border-bottom:1px solid var(--border,#2a2d38);font-size:11px;color:#9aa0b4;line-height:1.5}.rolllog div:first-child{color:#e8e8f0}
+
+.tipbox{font-size:11px;color:#9aa0b4}.tipbox summary{cursor:pointer;color:#00e5ff;padding:2px 0}
+
+/* Phone bottom sheet: keep Send in reach while the rest of the card scrolls. */
+@media (max-width: 640px) { #send, .state.wide { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -8px 12px #0b0c10; } }
