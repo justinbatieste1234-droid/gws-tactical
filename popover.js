@@ -4403,7 +4403,7 @@ function createHandlers(obr) {
             items = await selectedItems();
             if (!items.length) return { type: "error", id, error: "Select a token on the map first." };
           }
-          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType, conditions: msg.conditions, team: msg.team });
+          await obr.setHp(items.map((i) => i.id), msg.hp, { hpMax: msg.hpMax, moveSquares: msg.moveSquares, weaponType: msg.weaponType, conditions: msg.conditions, team: msg.team, down: msg.down });
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
@@ -4483,7 +4483,7 @@ function alliesOnly(stats2) {
 function woundsOf(stats2) {
   const out = {};
   for (const [id, s] of Object.entries(stats2)) {
-    const w = woundState(s.hp, s.hpMax);
+    const w = s.down ? "down" : woundState(s.hp, s.hpMax);
     if (w) out[id] = w;
   }
   return out;
@@ -5524,7 +5524,7 @@ var sdkFacade = {
   getItems: (ids) => lib_default.scene.items.getItems(ids),
   // HP, MOVE and weapon type stay on the GM's client (gmStats.js); metadata is public.
   setHp: async (ids, hp, extra = {}) => {
-    setStats(ids, { hp, hpMax: extra.hpMax, team: extra.team, moveSquares: Number.isInteger(extra.moveSquares) ? extra.moveSquares : void 0, weaponType: typeof extra.weaponType === "string" ? extra.weaponType : void 0 });
+    setStats(ids, { hp, hpMax: extra.hpMax, team: extra.team, down: typeof extra.down === "boolean" ? extra.down : void 0, moveSquares: Number.isInteger(extra.moveSquares) ? extra.moveSquares : void 0, weaponType: typeof extra.weaponType === "string" ? extra.weaponType : void 0 });
     await lib_default.scene.items.updateItems(ids, (drafts) => {
       for (const d of drafts) writeTokenMetadata(d.metadata, extra);
     });
