@@ -4331,7 +4331,7 @@ function startTurn() {
       try {
         if (want) await lib_default.popover.open({
           id: BANNER_ID,
-          url: "/banner.html",
+          url: "https://justinbatieste1234-droid.github.io/gws-tactical/banner.html",
           width: 360,
           height: 64,
           anchorReference: "POSITION",
