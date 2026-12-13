@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_GWS_BUILD_default;
 var init_define_GWS_BUILD = __esm({
   "<define:__GWS_BUILD__>"() {
-    define_GWS_BUILD_default = { commit: "39f31ce9794c935416abc48acb91390269240f7a", short: "39f31ce", builtAt: "2026-12-13T19:22:09.582Z" };
+    define_GWS_BUILD_default = { commit: "74deb3c05af21b420f6fb2853f9ebcb7ae1756b2", short: "74deb3c", builtAt: "2026-12-13T19:29:34.802Z" };
   }
 });
 

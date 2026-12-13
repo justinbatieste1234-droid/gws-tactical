@@ -1,7 +1,7 @@
 {
-  "commit": "39f31ce9794c935416abc48acb91390269240f7a",
-  "short": "39f31ce",
-  "builtAt": "2026-12-13T19:22:09.744Z",
+  "commit": "74deb3c05af21b420f6fb2853f9ebcb7ae1756b2",
+  "short": "74deb3c",
+  "builtAt": "2026-12-13T19:29:34.971Z",
   "dirty": false,
   "inputs": [
     "companion/app.js",
@@ -22,7 +22,9 @@
     "companion/rules.js",
     "companion/rulesview.js",
     "companion/skillLogic.js",
+    "companion/transferLogic.js",
     "companion/wareLogic.js",
+    "src/campaign/effects.js",
     "src/campaign/roleState.js",
     "src/campaign/sheetSchema.js",
     "src/utils/buildStamp.js"
