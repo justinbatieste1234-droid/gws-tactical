@@ -5691,9 +5691,10 @@ function startClient(role, onStatus = () => {
           });
         }
       });
-      for (const [id, label, ally] of [
-        ["generate-enemy", "GWS: Generate enemy", false],
-        ["generate-ally", "GWS: Generate ally", true]
+      for (const [id, label, ally, player] of [
+        ["generate-enemy", "GWS: Generate enemy", false, false],
+        ["generate-ally", "GWS: Generate ally", true, false],
+        ["generate-player", "GWS: Generate player", true, true]
       ]) {
         lib_default.contextMenu.create({
           id: `com.codelock.gm/${id}`,
@@ -5704,7 +5705,7 @@ function startClient(role, onStatus = () => {
           }],
           onClick: async (context) => {
             const items = await namedItems(context.items);
-            bridge.send({ type: "generate-request", ally, items });
+            bridge.send({ type: "generate-request", ally, ...player ? { player: true } : {}, items });
           }
         });
       }
@@ -6059,7 +6060,7 @@ function startPlayerPanel(root) {
         status = "";
         roll = "";
         dmg = "";
-        wIdx = 0;
+        wIdx = Math.max(0, (mine[pcIdx]?.weapons ?? []).findIndex((x) => !!x.melee === (action === "melee")));
         rollTyped = false;
         if (action === "soloAlloc") alloc = { ...mine[pcIdx]?.role?.ca ?? {} };
         if (action === "interfaceRoll") hackDv = null;
@@ -6484,11 +6485,15 @@ onSel("genally", (b, items) => {
   b.send({ type: "generate-request", ally: true, items });
   toast(`Generating ${items.length} ally token${items.length === 1 ? "" : "s"}\u2026`);
 });
+onSel("genplayer", (b, items) => {
+  b.send({ type: "generate-request", ally: true, player: true, items });
+  toast(`Generating ${items.length} player token${items.length === 1 ? "" : "s"} from sheets\u2026`);
+});
 onSel("recsel", (b, items) => {
   b.send({ type: "mark-recurring", items });
   toast("Marked as recurring (named tokens only).");
 });
-var selBtns = ["genenemy", "genally", "editsel", "recsel"].map((id) => document.getElementById(id));
+var selBtns = ["genenemy", "genally", "genplayer", "editsel", "recsel"].map((id) => document.getElementById(id));
 var baseLabels = selBtns.map((b) => b.textContent);
 var selLabel = document.getElementById("sellabel");
 var paintSel = async () => {

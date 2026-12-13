@@ -6059,9 +6059,10 @@ function startClient(role, onStatus = () => {
           });
         }
       });
-      for (const [id, label2, ally] of [
-        ["generate-enemy", "GWS: Generate enemy", false],
-        ["generate-ally", "GWS: Generate ally", true]
+      for (const [id, label2, ally, player] of [
+        ["generate-enemy", "GWS: Generate enemy", false, false],
+        ["generate-ally", "GWS: Generate ally", true, false],
+        ["generate-player", "GWS: Generate player", true, true]
       ]) {
         lib_default.contextMenu.create({
           id: `com.codelock.gm/${id}`,
@@ -6072,7 +6073,7 @@ function startClient(role, onStatus = () => {
           }],
           onClick: async (context) => {
             const items = await namedItems(context.items);
-            bridge.send({ type: "generate-request", ally, items });
+            bridge.send({ type: "generate-request", ally, ...player ? { player: true } : {}, items });
           }
         });
       }
