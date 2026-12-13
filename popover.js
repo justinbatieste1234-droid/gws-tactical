@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_GWS_BUILD_default;
 var init_define_GWS_BUILD = __esm({
   "<define:__GWS_BUILD__>"() {
-    define_GWS_BUILD_default = { commit: "9dbef11afa16067f48c78dd2b791862cedd304b6", short: "9dbef11", builtAt: "2026-12-13T19:18:54.856Z" };
+    define_GWS_BUILD_default = { commit: "39f31ce9794c935416abc48acb91390269240f7a", short: "39f31ce", builtAt: "2026-12-13T19:22:09.582Z" };
   }
 });
 
@@ -5099,9 +5099,22 @@ function dvFromPayload(payload, weaponType, meters) {
   return Number.isInteger(dv) ? { dv, label: row.label } : null;
 }
 
+// owlbear-extension/src/rules/shellAim.js
+init_define_GWS_BUILD();
+var SHELL_EMPTY = { shooter: null, aim: null };
+function shellTap(state, { targetId = null, shift = false, pos = null } = {}) {
+  const st = state ?? SHELL_EMPTY;
+  if (!st.shooter || shift) return targetId ? { shooter: targetId, aim: null } : st;
+  if (targetId && targetId === st.shooter) return { shooter: targetId, aim: null };
+  return pos ? { shooter: st.shooter, aim: { x: pos.x, y: pos.y } } : st;
+}
+var shellPhase = (st) => !st?.shooter ? "pick" : !st.aim ? "aim" : "ready";
+
+// owlbear-extension/src/rules/moveTrack.js
+init_define_GWS_BUILD();
+
 // owlbear-extension/src/overlay.js
 var MODE_KEY = "codelock.overlay.mode";
-var MOVE_KEY = "codelock.overlay.move";
 var rulesPayload = null;
 function setRulesPayload(p) {
   rulesPayload = p;
@@ -5112,10 +5125,20 @@ function setBlastCentre(pos) {
   blastCentre = pos ? { x: pos.x, y: pos.y } : null;
   window.dispatchEvent(new Event("storage"));
 }
-var shellAim = null;
-function setShellAim(pos) {
-  shellAim = pos ? { x: pos.x, y: pos.y } : null;
-  window.dispatchEvent(new Event("storage"));
+var shell = SHELL_EMPTY;
+var poke = () => window.dispatchEvent(new Event("storage"));
+async function shellClick(ev) {
+  const before = shellPhase(shell);
+  shell = shellTap(shell, { targetId: ev.target?.id ?? null, shift: !!ev.shiftKey, pos: ev.pointerPosition });
+  if (shell.shooter && ev.target?.id === shell.shooter) {
+    try {
+      await lib_default.player.select([shell.shooter]);
+    } catch {
+    }
+  }
+  if (before === "pick" && shellPhase(shell) === "pick") lib_default.notification.show("GWS shotgun: tap the shooter token first.", "WARNING").catch(() => {
+  });
+  poke();
 }
 
 // owlbear-extension/src/rulesShare.js
@@ -5145,7 +5168,6 @@ init_define_GWS_BUILD();
 var TOOL = "com.codelock.gm/tool";
 var MODES = [
   ["range", "Range readout (tap two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
-  ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
   ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
   ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"],
   ["shell", "Shotgun shell (pick shooter, tap aim)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-shell.svg"]
@@ -5160,14 +5182,6 @@ var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   lastPicked = [ev.target.id];
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
-};
-var shellClick = async (_ctx, ev) => {
-  const sel = await lib_default.player.getSelection() ?? [];
-  if (!sel.length || ev.shiftKey) {
-    if (ev.target) await lib_default.player.select([ev.target.id]);
-    return;
-  }
-  setShellAim(ev.pointerPosition);
 };
 var rangeClick = async (_ctx, ev) => {
   if (!ev.target) return;
@@ -5196,7 +5210,7 @@ function startToolbar(bridge) {
           // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
           onToolClick: id === "blast" ? (_ctx, ev) => {
             setBlastCentre(ev.pointerPosition);
-          } : id === "shell" ? shellClick : id === "range" ? rangeClick : selectOnClick,
+          } : id === "shell" ? (_ctx, ev) => shellClick(ev) : id === "range" ? rangeClick : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -6776,11 +6790,9 @@ tb.className = "sub";
 tb.textContent = localStorage.getItem(TOOLBAR_STATUS_KEY) || "Side toolbar: not started yet";
 document.getElementById("gm").appendChild(tb);
 var mode = document.getElementById("mode");
-var move = document.getElementById("move");
+if (localStorage.getItem(MODE_KEY) === "move") localStorage.setItem(MODE_KEY, "off");
 mode.value = localStorage.getItem(MODE_KEY) || "off";
-move.value = localStorage.getItem(MOVE_KEY) || "6";
 mode.onchange = () => localStorage.setItem(MODE_KEY, mode.value);
-move.onchange = () => localStorage.setItem(MOVE_KEY, String(Math.max(1, parseInt(move.value, 10) || 6)));
 document.getElementById("addtokens").onclick = async () => {
   const bridge = window.codeLockBridge;
   if (!bridge) {

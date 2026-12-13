@@ -4919,7 +4919,12 @@ function diagonalSquare(origin, dx, dy) {
   for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) cells.push({ x: origin.x + dx * i, y: origin.y + dy * j });
   return cells;
 }
-var stepToward = (a, b) => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) });
+function stepToward(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (!dx && !dy) return { x: 0, y: 0 };
+  const k = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8 + 8) % 8;
+  return [{ x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }, { x: -1, y: 1 }, { x: -1, y: 0 }, { x: -1, y: -1 }, { x: 0, y: -1 }, { x: 1, y: -1 }][k];
+}
 
 // owlbear-extension/src/rules/overlayPlan.js
 var cellOf = (pos, dpi) => ({ x: Math.floor(pos.x / dpi), y: Math.floor(pos.y / dpi) });
@@ -5071,9 +5076,33 @@ function dvFromPayload(payload, weaponType, meters) {
   return Number.isInteger(dv) ? { dv, label: row.label } : null;
 }
 
+// owlbear-extension/src/rules/shellAim.js
+init_define_GWS_BUILD();
+var SHELL_EMPTY = { shooter: null, aim: null };
+function shellTap(state, { targetId = null, shift = false, pos = null } = {}) {
+  const st = state ?? SHELL_EMPTY;
+  if (!st.shooter || shift) return targetId ? { shooter: targetId, aim: null } : st;
+  if (targetId && targetId === st.shooter) return { shooter: targetId, aim: null };
+  return pos ? { shooter: st.shooter, aim: { x: pos.x, y: pos.y } } : st;
+}
+var shellPhase = (st) => !st?.shooter ? "pick" : !st.aim ? "aim" : "ready";
+
+// owlbear-extension/src/rules/moveTrack.js
+init_define_GWS_BUILD();
+var dist = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+function trackMove(state, { cell, resetKey }) {
+  if (!state || state.resetKey !== resetKey) return { resetKey, last: { x: cell.x, y: cell.y }, spent: 0 };
+  if (state.last.x === cell.x && state.last.y === cell.y) return state;
+  return { resetKey, last: { x: cell.x, y: cell.y }, spent: state.spent + dist(state.last, cell) };
+}
+function moveReadout(state, budget) {
+  const spent = state?.spent ?? 0;
+  const left = Math.max(0, budget - spent);
+  return { budget, spent, left, leftMeters: squaresToMeters(left), budgetMeters: squaresToMeters(budget), over: spent > budget ? spent - budget : 0 };
+}
+
 // owlbear-extension/src/overlay.js
 var MODE_KEY = "codelock.overlay.mode";
-var MOVE_KEY = "codelock.overlay.move";
 var rulesPayload = null;
 function setRulesPayload(p) {
   rulesPayload = p;
@@ -5087,17 +5116,26 @@ function setBlastCentre(pos) {
   blastCentre = pos ? { x: pos.x, y: pos.y } : null;
   window.dispatchEvent(new Event("storage"));
 }
-var shellAim = null;
-var shellShooter = null;
-function setShellAim(pos) {
-  shellAim = pos ? { x: pos.x, y: pos.y } : null;
-  window.dispatchEvent(new Event("storage"));
+var shell = SHELL_EMPTY;
+var poke = () => window.dispatchEvent(new Event("storage"));
+async function shellClick(ev) {
+  const before = shellPhase(shell);
+  shell = shellTap(shell, { targetId: ev.target?.id ?? null, shift: !!ev.shiftKey, pos: ev.pointerPosition });
+  if (shell.shooter && ev.target?.id === shell.shooter) {
+    try {
+      await lib_default.player.select([shell.shooter]);
+    } catch {
+    }
+  }
+  if (before === "pick" && shellPhase(shell) === "pick") lib_default.notification.show("GWS shotgun: tap the shooter token first.", "WARNING").catch(() => {
+  });
+  poke();
 }
 function startOverlay() {
   lib_default.onReady(async () => {
     if (await lib_default.player.getRole() !== "GM") return;
     let drawn = [];
-    let busy = false, again = false;
+    let busy = false, again = false, lastMode = "off";
     async function redraw() {
       if (busy) {
         again = true;
@@ -5113,28 +5151,43 @@ function startOverlay() {
         const mode = localStorage.getItem(MODE_KEY) || "off";
         if (mode !== "blast") blastCentre = null;
         if (mode !== "shell") {
-          shellAim = null;
-          shellShooter = null;
+          if (lastMode === "shell") shell = SHELL_EMPTY;
+        } else if (lastMode !== "shell") {
+          const sel = await lib_default.player.getSelection() ?? [];
+          shell = sel.length === 1 ? { shooter: sel[0], aim: null } : SHELL_EMPTY;
+          if (!shell.shooter) lib_default.notification.show("GWS shotgun: tap the shooter, then tap where to aim.", "DEFAULT").catch(() => {
+          });
         }
+        lastMode = mode;
         if (mode === "off") return;
         if (mode === "shell") {
-          const sel = await lib_default.player.getSelection() ?? [];
-          if (sel.length !== 1) return;
-          if (shellShooter !== sel[0]) {
-            shellShooter = sel[0];
-            shellAim = null;
+          if (!shell.shooter) return;
+          const [shooter] = await lib_default.scene.items.getItems([shell.shooter]);
+          if (!shooter) {
+            shell = SHELL_EMPTY;
+            return;
           }
-          if (!shellAim) return;
-          const [shooter] = await lib_default.scene.items.getItems(sel);
-          if (!shooter) return;
           const dpi2 = await lib_default.scene.grid.getDpi();
           const scale2 = await lib_default.scene.grid.getScale();
           const warn2 = scale2?.parsed?.multiplier === 2 ? "" : `
 (grid scale ${scale2?.raw ?? "?"}, rules assume 2 m)`;
           const from = cellOf(shooter.position, dpi2);
-          const dir = stepToward(from, cellOf(shellAim, dpi2));
+          const hint = (txt) => {
+            const c = cellCentre(from, dpi2);
+            const l = label({ x: c.x, y: c.y - dpi2 * 1.1 }, txt);
+            drawn = [l.id];
+            return lib_default.scene.local.addItems([l]);
+          };
+          if (!shell.aim) {
+            await hint("Shotgun: tap where to aim\n(tap this token to change shooter)");
+            return;
+          }
+          const dir = stepToward(from, cellOf(shell.aim, dpi2));
           const cells = shotgunSquare(from, dir);
-          if (!cells.length) return;
+          if (!cells.length) {
+            await hint("Shotgun: tap a different square to aim");
+            return;
+          }
           const xs = cells.map((c) => c.x), ys = cells.map((c) => c.y);
           const rect2 = {
             x: Math.min(...xs) * dpi2,
@@ -5142,9 +5195,9 @@ function startOverlay() {
             width: (Math.max(...xs) - Math.min(...xs) + 1) * dpi2,
             height: (Math.max(...ys) - Math.min(...ys) + 1) * dpi2
           };
-          const shell = [ring(rect2, "#ff9f1c"), label({ x: rect2.x + rect2.width / 2, y: rect2.y - dpi2 * 0.6 }, `Shotgun shell 6x6 m (3x3 sq)${warn2}`)];
-          drawn = shell.map((i) => i.id);
-          await lib_default.scene.local.addItems(shell);
+          const out2 = [ring(rect2, "#ff9f1c"), label({ x: rect2.x + rect2.width / 2, y: rect2.y - dpi2 * 0.6 }, `Shotgun shell 6x6 m (3x3 sq)${warn2}`)];
+          drawn = out2.map((i) => i.id);
+          await lib_default.scene.local.addItems(out2);
           return;
         }
         if (mode === "blast") {
@@ -5189,11 +5242,7 @@ function startOverlay() {
         } else if (items.length === 1) {
           const t = items[0];
           const c = cellCentre(cellOf(t.position, dpi), dpi);
-          if (mode === "move") {
-            const meta = getStat(t.id)?.moveSquares;
-            const n = Number.isInteger(meta) ? meta : parseInt(localStorage.getItem(MOVE_KEY) || "6", 10);
-            out.push(ring(squareRect(c, n, dpi), "#3fb950"), label({ x: c.x, y: c.y - (n + 1.5) * dpi }, `Move ${n} sq${warn}`));
-          } else if (mode === "suppress") {
+          if (mode === "suppress") {
             const r = suppressionRadiusSquares();
             out.push(
               ring(squareRect(c, r, dpi), "#f85149"),
@@ -5248,7 +5297,6 @@ init_define_GWS_BUILD();
 var TOOL = "com.codelock.gm/tool";
 var MODES = [
   ["range", "Range readout (tap two tokens)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-range.svg"],
-  ["move", "Move reach", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-move.svg"],
   ["suppress", "Suppressive fire zone", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-suppress.svg"],
   ["blast", "Blast area", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-blast.svg"],
   ["shell", "Shotgun shell (pick shooter, tap aim)", "https://justinbatieste1234-droid.github.io/gws-tactical/tool-shell.svg"]
@@ -5263,14 +5311,6 @@ var selectOnClick = async (_ctx, ev) => {
   if (!ev.target) return;
   lastPicked = [ev.target.id];
   await lib_default.player.select([ev.target.id], !ev.shiftKey);
-};
-var shellClick = async (_ctx, ev) => {
-  const sel = await lib_default.player.getSelection() ?? [];
-  if (!sel.length || ev.shiftKey) {
-    if (ev.target) await lib_default.player.select([ev.target.id]);
-    return;
-  }
-  setShellAim(ev.pointerPosition);
 };
 var rangeClick = async (_ctx, ev) => {
   if (!ev.target) return;
@@ -5299,7 +5339,7 @@ function startToolbar(bridge) {
           // Blast: a grenade lands on a square, so any click places it. Other modes select tokens.
           onToolClick: id === "blast" ? (_ctx, ev) => {
             setBlastCentre(ev.pointerPosition);
-          } : id === "shell" ? shellClick : id === "range" ? rangeClick : selectOnClick,
+          } : id === "shell" ? (_ctx, ev) => shellClick(ev) : id === "range" ? rangeClick : selectOnClick,
           onActivate: () => setMode(id),
           onDeactivate: () => setMode("off")
         });
@@ -6565,56 +6605,128 @@ function startPlayerMenu() {
   });
 }
 
-// owlbear-extension/src/playerRing.js
+// owlbear-extension/src/moveWidget.js
+init_define_GWS_BUILD();
+
+// owlbear-extension/src/moveKeys.js
 init_define_GWS_BUILD();
 var ACTING_KEY = "codelock.acting";
-var TAG5 = "com.codelock.gm/movering";
-function startPlayerRing() {
+var MOVEBOX_KEY = "codelock.movebox";
+var MOVEBOX_RESET_KEY = "codelock.movebox.reset";
+
+// owlbear-extension/src/moveWidget.js
+var STATE_KEY = "codelock.movetrack";
+var BOX_ID = "com.codelock.gm/movebox";
+var read = (k, d) => {
+  try {
+    return JSON.parse(localStorage.getItem(k) ?? "null") ?? d;
+  } catch {
+    return d;
+  }
+};
+function startMoveWidget() {
   lib_default.onReady(async () => {
-    if (await lib_default.player.getRole() === "GM") return;
-    let pcs = [], drawn = [], busy = false, again = false;
-    const redraw = async () => {
+    const gm = await lib_default.player.getRole() === "GM";
+    let pcs = [], states = read(STATE_KEY, {}), open = false, busy = false, again = false;
+    const roundKey = () => {
+      const t = read(gm ? TURN_GM_KEY : TURN_PUBLIC_KEY, null);
+      return t ? String(t.round) : "none";
+    };
+    const budgets = () => {
+      const out = {};
+      if (gm) {
+        for (const [id, s] of Object.entries(allStats())) if (Number.isInteger(s.moveSquares)) out[id] = { n: s.moveSquares };
+      } else for (const p of pcs) if (Number.isInteger(p.moveSquares)) out[p.itemId] = { n: p.moveSquares, name: p.name };
+      return out;
+    };
+    async function setOpen(want) {
+      if (want === open) return;
+      open = want;
+      try {
+        if (want) await lib_default.popover.open({
+          id: BOX_ID,
+          url: "https://justinbatieste1234-droid.github.io/gws-tactical/movebox.html",
+          width: 250,
+          height: 74,
+          anchorReference: "POSITION",
+          anchorPosition: { left: Math.round(await lib_default.viewport.getWidth() / 2), top: await lib_default.viewport.getHeight() - 24 },
+          anchorOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+          transformOrigin: { horizontal: "CENTER", vertical: "BOTTOM" },
+          hidePaper: true,
+          disableClickAway: true,
+          marginThreshold: 0
+        });
+        else await lib_default.popover.close(BOX_ID);
+      } catch {
+        open = !want;
+      }
+    }
+    async function refresh() {
       if (busy) {
         again = true;
         return;
       }
       busy = true;
       try {
-        if (drawn.length) {
-          await lib_default.scene.local.deleteItems(drawn);
-          drawn = [];
+        if (!await lib_default.scene.isReady()) {
+          localStorage.removeItem(MOVEBOX_KEY);
+          await setOpen(false);
+          return;
         }
-        const id = localStorage.getItem(ACTING_KEY);
-        const pc = id ? pcs.find((p) => p.itemId === id) : null;
-        if (!pc || !Number.isInteger(pc.moveSquares) || !await lib_default.scene.isReady()) return;
-        const [t] = await lib_default.scene.items.getItems([id]);
-        if (!t) return;
+        const b = budgets(), ids = Object.keys(b);
+        const items = ids.length ? await lib_default.scene.items.getItems(ids) : [];
         const dpi = await lib_default.scene.grid.getDpi();
-        const c = cellCentre(cellOf(t.position, dpi), dpi), r = squareRect(c, pc.moveSquares, dpi);
-        const item = buildShape().shapeType("RECTANGLE").position({ x: r.x, y: r.y }).width(r.width).height(r.height).fillOpacity(0.06).fillColor("#3fb950").strokeColor("#3fb950").strokeWidth(3).strokeDash([14, 10]).layer("DRAWING").locked(true).disableHit(true).metadata({ [TAG5]: true }).build();
-        drawn = [item.id];
-        await lib_default.scene.local.addItems([item]);
+        const key = roundKey();
+        const byId = {};
+        for (const it of items) {
+          byId[it.id] = it;
+          states[it.id] = trackMove(states[it.id], { cell: cellOf(it.position, dpi), resetKey: key });
+        }
+        for (const id of Object.keys(states)) if (!byId[id]) delete states[id];
+        localStorage.setItem(STATE_KEY, JSON.stringify(states));
+        let subject = null;
+        if (gm) {
+          const sel = await lib_default.player.getSelection() ?? [];
+          if (sel.length === 1 && byId[sel[0]]) subject = sel[0];
+        } else {
+          const a = localStorage.getItem(ACTING_KEY);
+          if (a && byId[a]) subject = a;
+        }
+        if (!subject) {
+          localStorage.removeItem(MOVEBOX_KEY);
+          await setOpen(false);
+          return;
+        }
+        const r = moveReadout(states[subject], b[subject].n);
+        localStorage.setItem(MOVEBOX_KEY, JSON.stringify({ name: b[subject].name ?? byId[subject].name ?? "Token", ...r }));
+        await setOpen(true);
       } catch {
       } finally {
         busy = false;
         if (again) {
           again = false;
-          redraw();
+          refresh();
         }
       }
-    };
+    }
     lib_default.broadcast.onMessage(LOADOUT_CHANNEL, (ev) => {
       if (Array.isArray(ev.data?.pcs)) {
         pcs = ev.data.pcs;
-        redraw();
+        refresh();
       }
     });
+    lib_default.scene.items.onChange(coalesce(refresh));
+    lib_default.player.onChange(refresh);
+    lib_default.scene.onReadyChange(refresh);
     window.addEventListener("storage", (e) => {
-      if (!e.key || e.key === ACTING_KEY) redraw();
+      if (e.key === MOVEBOX_RESET_KEY) {
+        states = {};
+        refresh();
+      } else if (!e.key || e.key === ACTING_KEY || e.key === TURN_GM_KEY || e.key === TURN_PUBLIC_KEY) refresh();
     });
-    lib_default.scene.items.onChange(coalesce(redraw));
-    lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
+    if (!gm) lib_default.broadcast.sendMessage(HELLO_CHANNEL, {}, { destination: "REMOTE" }).catch(() => {
     });
+    refresh();
   });
 }
 
@@ -6731,6 +6843,6 @@ startPlayerMenu();
 startAllyBars();
 startTurn();
 startRollLog();
-startPlayerRing();
+startMoveWidget();
 startConditionFx();
 startGmHud();

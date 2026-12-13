@@ -1,7 +1,7 @@
 {
-  "commit": "9dbef11afa16067f48c78dd2b791862cedd304b6",
-  "short": "9dbef11",
-  "builtAt": "2026-12-13T19:18:55.125Z",
+  "commit": "39f31ce9794c935416abc48acb91390269240f7a",
+  "short": "39f31ce",
+  "builtAt": "2026-12-13T19:22:09.744Z",
   "dirty": false,
   "inputs": [
     "companion/app.js",
