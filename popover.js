@@ -5850,6 +5850,9 @@ function startPlayerPanel(root) {
   let alloc = {}, gadgetPick = 0, hackDv = null;
   let roll = "", dmg = "", crit = false, note = "", status = "", cands = [], manual = false;
   const sent = /* @__PURE__ */ new Set();
+  const phoneSent = /* @__PURE__ */ new Set();
+  const PHONE_ACTIONS = ["attack", "aimed", "melee"];
+  const phoneMode = () => !!mine[pcIdx]?.phone && PHONE_ACTIONS.includes(action);
   const delivered = /* @__PURE__ */ new Set();
   let lastBeat = 0, pending = null, pendingTimer = null;
   const gmUp = () => Date.now() - lastBeat < BEAT_STALE_MS;
@@ -5984,7 +5987,7 @@ function startPlayerPanel(root) {
     if (action === "martial" && mm && moveId !== mm.id) moveId = mm.id;
     const rp = parseRollInput(roll), dp = parseDamageInput(dmg, dmgNotation);
     const rpd = rp?.dice ? rp : rp && !rollTyped && rp.total >= 1 && rp.total <= 10 ? { dice: [rp.total], total: rp.total, kind: null } : null;
-    const rollOk = !ROLLS[action] || !!rp, dmgOk = !showDmg || dmg.trim() === "" || !!dp;
+    const rollOk = phoneMode() || !ROLLS[action] || !!rp, dmgOk = phoneMode() || !showDmg || dmg.trim() === "" || !!dp;
     const picker = mine.length > 1 ? `<div class="label">${needPick ? "Who is acting next?" : "Acting as"}</div><div class="chips">${mine.map((p, i) => `<button type="button" data-pc="${i}" class="pcchip ${!needPick && i === pcIdx ? "sel" : ""}">${!needPick && i === pcIdx ? "\u25CF " : ""}${esc(p.name)}${p.own ? " (you)" : ""}</button>`).join("")}</div>` : "";
     const act = (id) => {
       const x = ACTIONS[id];
@@ -6026,14 +6029,14 @@ function startPlayerPanel(root) {
         <div class="sub">${esc(mm?.cells?.[1] ?? "")}</div><div class="sub">${esc(mm?.cells?.[2] ?? "")}</div>` : '<div class="sub">The martial arts list comes from your GM. Open the rules panel once to load it.</div>' : ""}
       ${roleBlock(pc)}
       ${needT ? `<div class="label">Target${target && meters != null ? ` \xB7 ${meters} m` : ""}</div><div class="chips tgts">${cands.length ? cands.map((c) => `<button type="button" data-tgt="${esc(c.id)}" class="pcchip ${target?.id === c.id ? "sel" : ""}">${esc(c.name)} \xB7 ${c.meters} m</button>`).join("") : '<span class="sub">No other tokens on the map.</span>'}</div>` : ""}
-      ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}" ${lockedUI ? "disabled" : ""}>
+      ${phoneMode() ? `<div class="sub" id="phonenote"><b>Finish on your phone.</b> Tap Send, then pick your weapon and ammo and roll your d10 in the companion app.</div>` : ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}" ${lockedUI ? "disabled" : ""}>
           <button type="button" id="rollbtn" ${lockedUI ? "disabled" : ""}>Roll d10</button></div><div id="rolldetail">${rpd ? chipHtml(rpd, false) : `<div class="sub dice">${esc(rollDetail())}</div>`}${rp && rollTyped ? '<span class="tagc typed">typed \u270E</span>' : ""}</div>` : ""}
       ${preview ? `<div class="preview ${/HIT/.test(preview) ? "hit" : /MISS/.test(preview) ? "miss" : ""}" id="preview">${esc(preview)}</div>` : '<div id="preview"></div>'}
-      ${showDmg ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage" ${lockedUI ? "disabled" : ""}>
+      ${showDmg && !phoneMode() ? `<div class="prow"><input id="dmg" type="text" inputmode="text" autocomplete="off" placeholder="${action === "autofire" ? "base 2d6" : "damage"}: total, or dice (4 6 6)" value="${esc(dmg)}" aria-label="Damage" ${lockedUI ? "disabled" : ""}>
           <button type="button" id="dmgbtn" ${lockedUI ? "disabled" : ""}>Roll ${esc(dmgNotation ?? "")}</button></div><div id="dmgdetail">${dp?.dice ? chipHtml({ dice: dp.dice, total: dp.total }, true) + (dp.crit ? '<span class="tagc hot">critical: two or more 6s</span>' : "") : `<div class="sub dice">${esc(dmgDetail())}</div>`}</div>
           ${dp?.dice ? "" : `<label class="crit"><input type="checkbox" id="crit" ${crit ? "checked" : ""}> two or more 6s (critical)</label>`}` : ""}
       <div class="sub ${gmUp() ? "" : "warn"}" id="gmstate">${gmUp() ? "GM tracker connected." : "The GM's tracker is not connected. You cannot send until it is."}</div>
-      ${phase === "sending" ? '<button type="button" class="state wide" disabled>SENDING\u2026</button>' : phase === "delivered" ? '<button type="button" class="state ok wide" disabled>DELIVERED \u2713 \xB7 WAITING FOR THE GM</button>' : `<button type="button" id="send" class="action wide" ${allowed.ok && gmUp() ? "" : "disabled"}>${phase === "timeout" || phase === "rejected" ? "Send again" : "Send to GM"}</button>`}
+      ${phase === "sending" ? '<button type="button" class="state wide" disabled>SENDING\u2026</button>' : phase === "delivered" ? `<button type="button" class="state ok wide" disabled>DELIVERED \u2713 \xB7 WAITING FOR ${phoneSent.has(pending) ? "YOUR PHONE" : "THE GM"}</button>` : `<button type="button" id="send" class="action wide" ${allowed.ok && gmUp() ? "" : "disabled"}>${phase === "timeout" || phase === "rejected" ? "Send again" : phoneMode() ? "Send to my phone" : "Send to GM"}</button>`}
       ${lockedUI ? '<div class="sub lockrow"><span>Send is locked until the GM answers</span><button type="button" id="cancel" class="linkbtn">Cancel</button></div>' : ""}
       ${pinned ? "" : '<button type="button" id="pin" class="wide" title="Keeps this card open while you tap your target on the map">Keep open while I pick a target</button>'}
       <div class="sub" id="pstatus">${esc(status)}</div>`;
@@ -6205,8 +6208,9 @@ function startPlayerPanel(root) {
     if (!pc) return;
     if (!calc().allowed.ok || !gmUp() || pending) return;
     const declId = `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    if (phoneMode()) phoneSent.add(declId);
     const msg = { declId, action, fromItemId: pc.itemId };
-    if (rollTyped && ROLLS[action]) msg.typed = true;
+    if (rollTyped && ROLLS[action] && !phoneMode()) msg.typed = true;
     if (action === "other") {
     } else {
       if (needsWeapon(action)) msg.weaponIdx = wIdx;
@@ -6217,7 +6221,7 @@ function startPlayerPanel(root) {
         }
         msg.toItemId = target.id;
       }
-      if (ROLLS[action]) {
+      if (ROLLS[action] && !phoneMode()) {
         const rp = parseRollInput(roll);
         if (!rp) {
           status = "Roll or type your d10 first.";
@@ -6226,7 +6230,7 @@ function startPlayerPanel(root) {
         msg.roll = rp.total;
         if (rp.dice) msg.rollDice = rp.dice;
       }
-      if (DMG_FOR(action) && dmg.trim() !== "") {
+      if (DMG_FOR(action) && dmg.trim() !== "" && !phoneMode()) {
         const dp = parseDamageInput(dmg, calc().dmgNotation);
         if (!dp) {
           status = "Check the damage: type the total, or each die with spaces.";
@@ -6345,10 +6349,10 @@ function startPlayerPanel(root) {
           if (pending === d.declId) {
             lock();
             phase = "timeout";
-            phaseText = "The GM has not confirmed yet. You can send again.";
+            phaseText = phoneSent.has(d.declId) ? "Nothing came back from your phone. You can send again." : "The GM has not confirmed yet. You can send again.";
             render();
           }
-        }, 9e4);
+        }, phoneSent.has(d.declId) ? 15e4 : 9e4);
       } else {
         if (pending === d.declId) lock();
         phase = d.outcome === "confirmed" ? "confirmed" : "rejected";
