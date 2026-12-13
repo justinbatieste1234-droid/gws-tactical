@@ -4515,6 +4515,12 @@ function createHandlers(obr) {
           const after = await obr.getItems(items.map((i) => i.id));
           return { type: "ack", id, items: after.map(summarise) };
         }
+        case "set-labels": {
+          if (await obr.getRole() !== "GM") return { type: "error", id, error: "Only the GM renames tokens." };
+          if (!await obr.sceneReady()) return { type: "error", id, error: "No scene is open in this room." };
+          await obr.setLabels(msg.labels);
+          return { type: "ack", id, items: [] };
+        }
         case "place-tokens": {
           if (await obr.getRole() !== "GM") return { type: "error", id, error: "Only the GM places tokens." };
           if (!await obr.sceneReady()) return { type: "error", id, error: "No scene is open in this room." };
@@ -5928,6 +5934,33 @@ var sdkFacade = {
   getSelection: () => lib_default.player.getSelection(),
   getItems: (ids) => lib_default.scene.items.getItems(ids),
   // HP, MOVE and weapon type stay on the GM's client (gmStats.js); metadata is public.
+  /** Sets the text label under each token: edits an attached LABEL or the item's own text, else adds a label. */
+  setLabels: async (labels) => {
+    const ids = labels.map((l) => l.itemId);
+    const attached = await lib_default.scene.items.getItems((it) => it.type === "LABEL" && ids.includes(it.attachedTo));
+    const toAdd = [];
+    const edits = /* @__PURE__ */ new Map();
+    for (const l of labels) {
+      const lab = attached.find((a) => a.attachedTo === l.itemId);
+      if (lab) {
+        edits.set(lab.id, l.name);
+        continue;
+      }
+      const [tok] = await lib_default.scene.items.getItems([l.itemId]);
+      if (!tok) continue;
+      if (tok.text && typeof tok.text.plainText === "string" && tok.text.plainText.trim()) {
+        edits.set(tok.id, l.name);
+        continue;
+      }
+      toAdd.push(buildLabel().plainText(l.name).fontSize(16).padding(4).position({ x: tok.position.x, y: tok.position.y + 60 }).attachedTo(tok.id).layer("TEXT").disableHit(true).build());
+    }
+    if (edits.size) await lib_default.scene.items.updateItems([...edits.keys()], (items) => {
+      for (const it of items) {
+        if (it.text) it.text.plainText = edits.get(it.id);
+      }
+    });
+    if (toAdd.length) await lib_default.scene.items.addItems(toAdd);
+  },
   setHp: async (ids, hp, extra = {}) => {
     setStats(ids, { hp, hpMax: extra.hpMax, team: extra.team, down: typeof extra.down === "boolean" ? extra.down : void 0, moveSquares: Number.isInteger(extra.moveSquares) ? extra.moveSquares : void 0, weaponType: typeof extra.weaponType === "string" ? extra.weaponType : void 0 });
     await lib_default.scene.items.updateItems(ids, (drafts) => {
