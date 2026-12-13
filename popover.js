@@ -24,9 +24,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// ../../home/user/Dm/node_modules/events/events.js
+// node_modules/events/events.js
 var require_events = __commonJS({
-  "../../home/user/Dm/node_modules/events/events.js"(exports, module) {
+  "node_modules/events/events.js"(exports, module) {
     "use strict";
     var R = typeof Reflect === "object" ? Reflect : null;
     var ReflectApply = R && typeof R.apply === "function" ? R.apply : function ReflectApply2(target, receiver, args) {
@@ -393,7 +393,7 @@ var require_events = __commonJS({
   }
 });
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -533,7 +533,7 @@ var PlayerApi = class {
 };
 var PlayerApi_default = PlayerApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ViewportApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ViewportApi.js
 var __awaiter2 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -632,15 +632,15 @@ var ViewportApi = class {
 };
 var ViewportApi_default = ViewportApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/messages/Message.js
+// node_modules/@owlbear-rodeo/sdk/lib/messages/Message.js
 function isMessage(message) {
   return typeof message.id === "string";
 }
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
+// node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
 var import_events = __toESM(require_events());
 
-// ../../home/user/Dm/node_modules/uuid/dist/esm-browser/rng.js
+// node_modules/uuid/dist/esm-browser/rng.js
 var getRandomValues;
 var rnds8 = new Uint8Array(16);
 function rng() {
@@ -653,7 +653,7 @@ function rng() {
   return getRandomValues(rnds8);
 }
 
-// ../../home/user/Dm/node_modules/uuid/dist/esm-browser/stringify.js
+// node_modules/uuid/dist/esm-browser/stringify.js
 var byteToHex = [];
 for (let i = 0; i < 256; ++i) {
   byteToHex.push((i + 256).toString(16).slice(1));
@@ -662,13 +662,13 @@ function unsafeStringify(arr, offset = 0) {
   return byteToHex[arr[offset + 0]] + byteToHex[arr[offset + 1]] + byteToHex[arr[offset + 2]] + byteToHex[arr[offset + 3]] + "-" + byteToHex[arr[offset + 4]] + byteToHex[arr[offset + 5]] + "-" + byteToHex[arr[offset + 6]] + byteToHex[arr[offset + 7]] + "-" + byteToHex[arr[offset + 8]] + byteToHex[arr[offset + 9]] + "-" + byteToHex[arr[offset + 10]] + byteToHex[arr[offset + 11]] + byteToHex[arr[offset + 12]] + byteToHex[arr[offset + 13]] + byteToHex[arr[offset + 14]] + byteToHex[arr[offset + 15]];
 }
 
-// ../../home/user/Dm/node_modules/uuid/dist/esm-browser/native.js
+// node_modules/uuid/dist/esm-browser/native.js
 var randomUUID = typeof crypto !== "undefined" && crypto.randomUUID && crypto.randomUUID.bind(crypto);
 var native_default = {
   randomUUID
 };
 
-// ../../home/user/Dm/node_modules/uuid/dist/esm-browser/v4.js
+// node_modules/uuid/dist/esm-browser/v4.js
 function v4(options, buf, offset) {
   if (native_default.randomUUID && !buf && !options) {
     return native_default.randomUUID();
@@ -688,7 +688,7 @@ function v4(options, buf, offset) {
 }
 var v4_default = v4;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
+// node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
 var MessageBus = class extends import_events.EventEmitter {
   constructor(origin, roomId) {
     super();
@@ -754,7 +754,7 @@ var MessageBus = class extends import_events.EventEmitter {
 };
 var MessageBus_default = MessageBus;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/NotificationApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/NotificationApi.js
 var __awaiter3 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -800,7 +800,7 @@ var NotificationApi = class {
 };
 var NotificationApi_default = NotificationApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneFogApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneFogApi.js
 var __awaiter4 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -881,7 +881,7 @@ var SceneFogApi = class {
 };
 var SceneFogApi_default = SceneFogApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneGridApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneGridApi.js
 var __awaiter5 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -1033,7 +1033,7 @@ var SceneGridApi = class {
 };
 var SceneGridApi_default = SceneGridApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneHistoryApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneHistoryApi.js
 var __awaiter6 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -1090,7 +1090,7 @@ var SceneHistoryApi = class {
 };
 var SceneHistoryApi_default = SceneHistoryApi;
 
-// ../../home/user/Dm/node_modules/immer/dist/immer.mjs
+// node_modules/immer/dist/immer.mjs
 var NOTHING = Symbol.for("immer-nothing");
 var DRAFTABLE = Symbol.for("immer-draftable");
 var DRAFT_STATE = Symbol.for("immer-state");
@@ -2058,7 +2058,7 @@ var produceWithPatches = /* @__PURE__ */ immer.produceWithPatches.bind(
   immer
 );
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneItemsApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneItemsApi.js
 var __awaiter7 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2179,7 +2179,7 @@ var SceneItemsApi = class {
 };
 var SceneItemsApi_default = SceneItemsApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneLocalApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneLocalApi.js
 var __awaiter8 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2301,7 +2301,7 @@ var SceneLocalApi = class {
 };
 var SceneLocalApi_default = SceneLocalApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneApi.js
 var __awaiter9 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2380,7 +2380,7 @@ var SceneApi = class {
 };
 var SceneApi_default = SceneApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/common/normalize.js
+// node_modules/@owlbear-rodeo/sdk/lib/common/normalize.js
 function normalizeUrl(url) {
   return url.startsWith("http") ? url : `${window.location.origin}${url}`;
 }
@@ -2391,7 +2391,7 @@ function normalizeUrlObject(urlObject) {
   return Object.assign(Object.assign({}, urlObject), { url: normalizeUrl(urlObject.url) });
 }
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ContextMenuApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ContextMenuApi.js
 var __awaiter10 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2452,7 +2452,7 @@ var ContextMenuApi = class {
 };
 var ContextMenuApi_default = ContextMenuApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ToolApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ToolApi.js
 var __awaiter11 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2788,7 +2788,7 @@ var ToolApi = class {
 };
 var ToolApi_default = ToolApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/PopoverApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/PopoverApi.js
 var __awaiter12 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2855,7 +2855,7 @@ var PopoverApi = class {
 };
 var PopoverApi_default = PopoverApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ModalApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ModalApi.js
 var __awaiter13 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2900,7 +2900,7 @@ var ModalApi = class {
 };
 var ModalApi_default = ModalApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ActionApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ActionApi.js
 var __awaiter14 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3033,7 +3033,7 @@ var ActionApi = class {
 };
 var ActionApi_default = ActionApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/InteractionApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/InteractionApi.js
 var __awaiter15 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3088,7 +3088,7 @@ var InteractionApi = class {
 };
 var InteractionApi_default = InteractionApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/PartyApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/PartyApi.js
 var __awaiter16 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3140,7 +3140,7 @@ var PartyApi = class {
 };
 var PartyApi_default = PartyApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/RoomApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/RoomApi.js
 var __awaiter17 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3217,7 +3217,7 @@ var RoomApi = class {
 };
 var RoomApi_default = RoomApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/ThemeApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/ThemeApi.js
 var __awaiter18 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3269,7 +3269,7 @@ var ThemeApi = class {
 };
 var ThemeApi_default = ThemeApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/AssetsApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/AssetsApi.js
 var __awaiter19 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3332,7 +3332,7 @@ var AssetsApi = class {
 };
 var AssetsApi_default = AssetsApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/api/BroadcastApi.js
+// node_modules/@owlbear-rodeo/sdk/lib/api/BroadcastApi.js
 var __awaiter20 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3384,7 +3384,7 @@ var BroadcastApi = class {
 };
 var BroadcastApi_default = BroadcastApi;
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/GenericItemBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/GenericItemBuilder.js
 var GenericItemBuilder = class {
   constructor(player) {
     this._item = {
@@ -3481,7 +3481,7 @@ var GenericItemBuilder = class {
   }
 };
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/CurveBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/CurveBuilder.js
 var CurveBuilder = class extends GenericItemBuilder {
   constructor(player) {
     super(player);
@@ -3543,7 +3543,7 @@ var CurveBuilder = class extends GenericItemBuilder {
   }
 };
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/ImageBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/ImageBuilder.js
 var ImageBuilder = class extends GenericItemBuilder {
   constructor(player, image, grid) {
     super(player);
@@ -3659,7 +3659,7 @@ var ImageBuilder = class extends GenericItemBuilder {
   }
 };
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/LabelBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/LabelBuilder.js
 var LabelBuilder = class extends GenericItemBuilder {
   constructor(player) {
     super(player);
@@ -3805,7 +3805,7 @@ var LabelBuilder = class extends GenericItemBuilder {
   }
 };
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/ShapeBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/ShapeBuilder.js
 var ShapeBuilder = class extends GenericItemBuilder {
   constructor(player) {
     super(player);
@@ -3868,7 +3868,7 @@ var ShapeBuilder = class extends GenericItemBuilder {
   }
 };
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/builders/PathBuilder.js
+// node_modules/@owlbear-rodeo/sdk/lib/builders/PathBuilder.js
 var PathBuilder = class extends GenericItemBuilder {
   constructor(player) {
     super(player);
@@ -3926,7 +3926,7 @@ var PathBuilder = class extends GenericItemBuilder {
   }
 };
 
-// ../../home/user/Dm/node_modules/js-base64/base64.mjs
+// node_modules/js-base64/base64.mjs
 var _TD = typeof TextDecoder === "function" ? new TextDecoder("utf-8", { ignoreBOM: true }) : void 0;
 var _TE = typeof TextEncoder === "function" ? new TextEncoder() : void 0;
 var b64ch = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
@@ -4002,7 +4002,7 @@ var _decode = _TD ? (a) => _TD.decode(_toUint8Array(a)) : (a) => btou(_atob(a));
 var _unURI = (a) => _tidyB64(a.replace(/[-_]/g, (m0) => m0 == "-" ? "+" : "/"));
 var decode = (src) => _decode(_unURI(src));
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/common/getDetails.js
+// node_modules/@owlbear-rodeo/sdk/lib/common/getDetails.js
 function getDetails() {
   const urlSearchParams = new URLSearchParams(window.location.search);
   const ref = urlSearchParams.get("obrref");
@@ -4019,7 +4019,7 @@ function getDetails() {
   return { origin, roomId };
 }
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/types/items/Path.js
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Path.js
 var Command;
 (function(Command2) {
   Command2[Command2["MOVE"] = 0] = "MOVE";
@@ -4030,7 +4030,7 @@ var Command;
   Command2[Command2["CLOSE"] = 5] = "CLOSE";
 })(Command || (Command = {}));
 
-// ../../home/user/Dm/node_modules/@owlbear-rodeo/sdk/lib/index.js
+// node_modules/@owlbear-rodeo/sdk/lib/index.js
 var details = getDetails();
 var messageBus = new MessageBus_default(details.origin, details.roomId);
 var viewportApi = new ViewportApi_default(messageBus);
@@ -4149,12 +4149,19 @@ var ACTIONS = {
   stow: { label: "Stow weapon", cost: "action", needsTarget: false, src: "C p.170" },
   draw: { label: "Draw / drop weapon", cost: "free", needsTarget: false, src: "C p.170" },
   stabilize: { label: "Stabilize", cost: "action", needsTarget: true, src: "C p.222" },
-  martial: { label: "Martial Arts special move", cost: "action", needsTarget: true, src: "V martial-arts.md" }
+  martial: { label: "Martial Arts special move", cost: "action", needsTarget: true, src: "V martial-arts.md" },
+  // Role and gear. The spec (point costs, Quickhack tiers) arrives from the GM's tracker at runtime.
+  soloAlloc: { label: "Combat Awareness", cost: "action", needsTarget: false, requires: "roleSolo", src: "V role-abilities.md" },
+  interfaceRoll: { label: "Interface check", cost: "action", needsTarget: false, requires: "roleNetrunner", src: "V role-abilities.md" },
+  useGadget: { label: "Use gear", cost: "action", needsTarget: false, requires: "gadget", src: "V gadgetKinds" }
 };
 function actionAllowed(actionId, ctx = {}) {
   const a = ACTIONS[actionId];
   if (!a) return { ok: false, reason: "Unknown action." };
-  const { prone = false, movedThisTurn = false, grappling = false, weaponType = null, bullets = null, wound = null } = ctx;
+  const { prone = false, movedThisTurn = false, grappling = false, weaponType = null, bullets = null, wound = null, role = null, gadgets = 0 } = ctx;
+  if (a.requires === "roleSolo" && role !== "solo") return { ok: false, reason: "Only a Solo has Combat Awareness." };
+  if (a.requires === "roleNetrunner" && role !== "netrunner") return { ok: false, reason: "Only a Netrunner has Interface." };
+  if (a.requires === "gadget" && !(gadgets > 0)) return { ok: false, reason: "No consumable gear to use." };
   if (a.requires === "prone" && !prone) return { ok: false, reason: "You are not Prone." };
   if (a.requires === "moveAvailable" && !movedThisTurn) return { ok: false, reason: "Run needs a Move Action already taken this Turn." };
   if (a.requires === "attackerInGrapple" && !grappling) return { ok: false, reason: "You must be the Attacker in a Grapple." };
@@ -4304,6 +4311,20 @@ function cleanDeclaration(d) {
   if (action === "martial") {
     if (!/^[a-z_.]{1,60}$/.test(d.move ?? "")) return null;
     out.move = d.move;
+  }
+  if (action === "soloAlloc") {
+    const e = d.alloc && typeof d.alloc === "object" && !Array.isArray(d.alloc) ? Object.entries(d.alloc) : null;
+    if (!e || e.length > 8 || !e.every(([k, v]) => /^[a-zA-Z]{1,30}$/.test(k) && Number.isInteger(v) && v >= 0 && v <= 40)) return null;
+    out.alloc = Object.fromEntries(e);
+  }
+  if (action === "useGadget") {
+    if (!Number.isInteger(d.gadgetIdx) || d.gadgetIdx < 0 || d.gadgetIdx > 40) return null;
+    out.gadgetIdx = d.gadgetIdx;
+    if (typeof d.gadgetName === "string" && d.gadgetName.length <= 40) out.gadgetName = d.gadgetName;
+  }
+  if (action === "interfaceRoll" && d.dv !== void 0) {
+    if (!num(d.dv, 0, 40)) return null;
+    out.dv = d.dv;
   }
   if (typeof d.note === "string" && d.note.length < 200) out.note = d.note;
   return out;
@@ -4937,10 +4958,16 @@ function startToolbar(bridge) {
 }
 
 // owlbear-extension/src/gmConditions.js
+var GM_CONDS_KEY = "codelock.gmconds";
 var latest2 = {};
 var listeners2 = /* @__PURE__ */ new Set();
 function setGmConditions(map) {
   latest2 = map && typeof map === "object" ? map : {};
+  try {
+    localStorage.setItem(GM_CONDS_KEY, JSON.stringify(latest2));
+    window.dispatchEvent(new Event("storage"));
+  } catch {
+  }
   for (const fn of listeners2) {
     try {
       fn(latest2);
@@ -5486,7 +5513,7 @@ function startAttacks(bridge) {
         if (d.action === "other") {
           if (d.note) msg.note = d.note;
         } else {
-          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note"]) if (d[k] !== void 0) msg[k] = d[k];
+          for (const k of ["weaponIdx", "roll", "dmgTotal", "dmgCrit", "typed", "rollDice", "dmgDice", "area", "inner", "move", "note", "alloc", "gadgetIdx", "gadgetName", "dv"]) if (d[k] !== void 0) msg[k] = d[k];
           if (d.toItemId) {
             if (!to) return;
             const dpi = await lib_default.scene.grid.getDpi();
@@ -5820,6 +5847,7 @@ function startPlayerPanel(root) {
   let pcs = [], mine = [], payload = null, me = null, curId = null;
   let action = "attack", pcIdx = 0, wIdx = 0, target = null, meters = null;
   let area = "head", inner = "run", moveId = "", moved = false, prone = false;
+  let alloc = {}, gadgetPick = 0, hackDv = null;
   let roll = "", dmg = "", crit = false, note = "", status = "", cands = [], manual = false;
   const sent = /* @__PURE__ */ new Set();
   const delivered = /* @__PURE__ */ new Set();
@@ -5858,7 +5886,8 @@ function startPlayerPanel(root) {
     martial: "Martial Arts roll (d10)",
     stabilize: "Medical Tech roll (d10)",
     suppress: "Autofire roll (d10)",
-    grenade: "Throw roll (d10)"
+    grenade: "Throw roll (d10)",
+    interfaceRoll: "Interface roll (d10)"
   };
   const DMG_FOR = (a) => a === "autofire" ? "2d6" : ["attack", "aimed", "melee"].includes(a) ? "weapon" : null;
   const rowOf = (id) => payload?.tables?.find((t) => t.id === id);
@@ -5876,7 +5905,9 @@ function startPlayerPanel(root) {
     weaponType: w?.typeId ?? null,
     wound: pc?.wound ?? null,
     bullets: w?.ammo ? parseInt(String(w.ammo).split("/")[0], 10) : null,
-    mode: action
+    mode: action,
+    role: pc?.role?.id ?? null,
+    gadgets: pc?.gadgets?.length ?? 0
   });
   const calc = () => {
     const pc = mine[pcIdx], w = pc?.weapons?.[wIdx];
@@ -5896,6 +5927,9 @@ function startPlayerPanel(root) {
     else if (action === "throwObject" || action === "grenade") {
       const dvT = meters != null ? thrownObjectDv(meters) : null;
       preview = `${THROW_ROLL.stat} + ${THROW_ROLL.skill} + d10 vs ${action === "throwObject" && meters != null ? dvT != null ? `DV ${dvT} (${meters} m)` : `out of range (${meters} m, max 25)` : "DV 16 at 0-6 m, DV 15 at 7-25 m"}`;
+    } else if (action === "interfaceRoll" && pc?.role?.id === "netrunner") {
+      const tI = Number.isFinite(rollN) ? pc.role.rank + rollN : null;
+      preview = tI != null ? `Interface ${pc.role.rank} + ${rollN} = ${tI}${hackDv != null ? ` vs DV ${hackDv} \u2192 ${tI > hackDv ? "HIT" : "MISS"}` : " (pick a DV, or the GM sets it)"}` : `Interface ${pc.role.rank} + d10 (no STAT). ${pc.role.nets} NET Actions per Turn.`;
     } else if (action === "stabilize") preview = `DV ${stabilizeDv("lightly")} Lightly, ${stabilizeDv("seriously")} Seriously, ${stabilizeDv("mortally")} Mortally Wounded target.`;
     const allowed = a ? actionAllowed(action, ctxFor(pc, w)) : { ok: true };
     const showDmg = !!DMG_FOR(action) && !!w && (action === "autofire" ? hit !== false : w.melee || hit !== false);
@@ -5923,7 +5957,8 @@ function startPlayerPanel(root) {
     ["Free", ["draw"]],
     ["Grapple", ["grab", "choke", "throwPerson", "humanShield", "throwObject"]],
     ["Medical", ["stabilize"]],
-    ["Martial arts", ["martial"]]
+    ["Martial arts", ["martial"]],
+    ["Role and gear", ["soloAlloc", "interfaceRoll", "useGadget"]]
   ];
   let moreOpen = false, needPick = false, rollTyped = false;
   let phase = "compose", phaseText = "";
@@ -5989,6 +6024,7 @@ function startPlayerPanel(root) {
       ${action === "hold" ? `<select id="inner" aria-label="Held action">${Object.entries(ACTIONS).filter(([id]) => canHold(id) && id !== "hold").map(([id, x]) => opt(id, x.label, id === inner)).join("")}</select>` : ""}
       ${action === "martial" ? martialMoves().length ? `<select id="move" aria-label="Move">${martialMoves().map((r) => opt(r.id, `${r.label} \xB7 DV ${r.cells[0]}`, r.id === moveId)).join("")}</select>
         <div class="sub">${esc(mm?.cells?.[1] ?? "")}</div><div class="sub">${esc(mm?.cells?.[2] ?? "")}</div>` : '<div class="sub">The martial arts list comes from your GM. Open the rules panel once to load it.</div>' : ""}
+      ${roleBlock(pc)}
       ${needT ? `<div class="label">Target${target && meters != null ? ` \xB7 ${meters} m` : ""}</div><div class="chips tgts">${cands.length ? cands.map((c) => `<button type="button" data-tgt="${esc(c.id)}" class="pcchip ${target?.id === c.id ? "sel" : ""}">${esc(c.name)} \xB7 ${c.meters} m</button>`).join("") : '<span class="sub">No other tokens on the map.</span>'}</div>` : ""}
       ${ROLLS[action] ? `<div class="prow"><input id="roll" type="text" inputmode="text" autocomplete="off" placeholder="${esc(ROLLS[action])}: total, or dice (10 7)" value="${esc(roll)}" aria-label="${esc(ROLLS[action])}" ${lockedUI ? "disabled" : ""}>
           <button type="button" id="rollbtn" ${lockedUI ? "disabled" : ""}>Roll d10</button></div><div id="rolldetail">${rpd ? chipHtml(rpd, false) : `<div class="sub dice">${esc(rollDetail())}</div>`}${rp && rollTyped ? '<span class="tagc typed">typed \u270E</span>' : ""}</div>` : ""}
@@ -6022,6 +6058,8 @@ function startPlayerPanel(root) {
         dmg = "";
         wIdx = 0;
         rollTyped = false;
+        if (action === "soloAlloc") alloc = { ...mine[pcIdx]?.role?.ca ?? {} };
+        if (action === "interfaceRoll") hackDv = null;
         if (!QUICK.includes(action)) moreOpen = false;
         if (phase !== "sending" && phase !== "delivered") {
           phase = "compose";
@@ -6030,6 +6068,23 @@ function startPlayerPanel(root) {
         refreshTarget();
       };
     });
+    root.querySelectorAll("[data-ca]").forEach((b) => {
+      b.onclick = () => {
+        const x = mine[pcIdx]?.role?.spec?.find((y) => y.id === b.dataset.ca);
+        if (!x) return;
+        alloc[x.id] = Math.max(0, (alloc[x.id] ?? 0) + +b.dataset.d * x.step);
+        render();
+      };
+    });
+    root.querySelectorAll("[data-dv]").forEach((b) => {
+      b.onclick = () => {
+        hackDv = +b.dataset.dv;
+        render();
+      };
+    });
+    if ($("gadget")) $("gadget").onchange = (e) => {
+      gadgetPick = +e.target.value;
+    };
     if ($("more")) $("more").onclick = () => {
       moreOpen = !moreOpen;
       render();
@@ -6112,6 +6167,24 @@ function startPlayerPanel(root) {
     };
     if ($("pin")) $("pin").onclick = () => openCard(mine[pcIdx]?.itemId ?? "");
   };
+  const caSpent = (pc) => (pc.role?.spec ?? []).reduce((n, x) => n + (alloc[x.id] ?? 0), 0);
+  function roleBlock(pc) {
+    if (action === "soloAlloc" && pc.role?.id === "solo") {
+      const left = pc.role.rank - caSpent(pc);
+      return `<div class="label">Combat Awareness \xB7 ${left} of ${pc.role.rank} points left</div>` + pc.role.spec.map((x) => {
+        const n = alloc[x.id] ?? 0;
+        return `<div class="prow"><span>${esc(x.label)} <small>${esc(x.note ?? "")}</small></span><button type="button" data-ca="${esc(x.id)}" data-d="-1" ${n <= 0 ? "disabled" : ""}>\u2212</button><b>${n}</b><button type="button" data-ca="${esc(x.id)}" data-d="1" ${left < x.step || x.max != null && n + x.step > x.max ? "disabled" : ""}>+${x.step}</button></div>`;
+      }).join("") + '<div class="sub">Free before Initiative is rolled; after that it costs an Action. The GM confirms.</div>';
+    }
+    if (action === "interfaceRoll" && pc.role?.id === "netrunner") {
+      return `<div class="label">Quickhack difficulty \xB7 ${pc.role.nets} NET Actions per Turn</div><div class="chips">${pc.role.tiers.map((t) => `<button type="button" data-dv="${t.dv}" class="pcchip ${hackDv === t.dv ? "sel" : ""}">${esc(t.label)} \xB7 DV ${t.dv}</button>`).join("")}</div>`;
+    }
+    if (action === "useGadget" && pc.gadgets?.length) {
+      if (gadgetPick >= pc.gadgets.length) gadgetPick = 0;
+      return `<select id="gadget" aria-label="Gear">${pc.gadgets.map((g, i) => `<option value="${i}" ${i === gadgetPick ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select><div class="sub">One-shot gear comes off your list when the GM confirms.</div>`;
+    }
+    return "";
+  }
   function bindPick() {
     root.querySelectorAll("[data-pc]").forEach((b) => {
       b.onclick = () => {
@@ -6164,6 +6237,23 @@ function startPlayerPanel(root) {
         if (dp.dice) msg.dmgDice = dp.dice;
       }
       if (action === "aimed") msg.area = area;
+      if (action === "soloAlloc") {
+        if (caSpent(pc) > pc.role.rank) {
+          status = "Too many points.";
+          return render();
+        }
+        msg.alloc = { ...alloc };
+      }
+      if (action === "useGadget") {
+        const g = pc.gadgets?.[gadgetPick];
+        if (!g) {
+          status = "Pick an item first.";
+          return render();
+        }
+        msg.gadgetIdx = g.i;
+        msg.gadgetName = g.name;
+      }
+      if (action === "interfaceRoll" && hackDv != null) msg.dv = hackDv;
       if (action === "hold") msg.inner = inner;
       if (action === "martial") {
         if (!moveId) {

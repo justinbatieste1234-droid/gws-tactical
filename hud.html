@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>GWS GM HUD</title>
+<link rel="stylesheet" href="https://justinbatieste1234-droid.github.io/gws-tactical/theme.css">
+<style>
+html,body{background:transparent;min-height:0}
+#hud{background:rgba(8,10,16,.94);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+#hud .hh{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border)}
+#rows{max-height:372px;overflow-y:auto}
+.r{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;padding:8px 10px;min-height:44px;cursor:pointer}
+.r:hover{background:var(--card2)}
+.r .t{display:flex;align-items:center;gap:6px;font:700 12px var(--mono)}
+.r .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r.enemy .n{color:#ff6b86}.r.player .n{color:var(--cyan)}
+.r .hp{font:700 12px var(--mono)}
+.r .tag{font:700 12px var(--mono);padding:0 5px;border-radius:3px}
+.tag.go{background:var(--cyan);color:var(--bg)}.tag.done{color:var(--dim)}.tag.down{color:var(--danger)}
+.r .bar{height:6px;margin-top:4px}
+.r .bar i{display:block;height:100%}
+.cs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.c{font:12px var(--mono);padding:0 5px;border:1px solid var(--border);border-radius:3px;color:var(--dim)}
+.c.gm{border-color:var(--magenta);color:var(--magenta)}
+.empty{padding:10px;font:12px var(--mono);color:var(--dim)}
+</style></head>
+<body><div id="hud"><div class="hh"><span class="brand">GM <b>HUD</b></span><span class="spacer"></span><button id="fold" type="button" class="iconbtn" aria-label="Collapse the HUD" title="Collapse">⌃</button></div>
+<div id="rows" role="list"></div></div>
+<script type="module" src="https://justinbatieste1234-droid.github.io/gws-tactical/hud.js"></script></body></html>
