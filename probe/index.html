@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GWS probe</title>
+<style>body{font:16px system-ui;margin:0;padding:14px;background:#0d0f14;color:#e6e9ef}button,select,input{font:inherit;padding:12px;margin:4px 0;width:100%;border-radius:8px;border:1px solid #333;background:#1e2430;color:#e6e9ef}
+.big{font-size:44px;text-align:center;padding:30px 0}.flash{background:#ff3e7f;color:#fff}pre{white-space:pre-wrap;font-size:12px;color:#8b94a7}</style></head>
+<body>
+<h3>GWS latency probe (throwaway)</h3>
+<p style="color:#8b94a7;font-size:14px">Open this on the phone, pick a name, tap Start, then leave it open. The GM triggers test pings from the PC. This page stores no player data.</p>
+<input id="url" placeholder="Supabase URL" value="https://mhedxfcusxzimkxmfgqx.supabase.co">
+<input id="key" placeholder="Public anon key (starts with eyJ or sb_publishable_)">
+<input id="dev" placeholder="Phone name, e.g. justin-iphone">
+<select id="iv"><option value="2000">Poll every 2 s</option><option value="5000">Poll every 5 s</option></select>
+<label><input type="checkbox" id="wk" style="width:auto"> Keep screen on (wake lock)</label>
+<button id="go">Start</button>
+<div class="big" id="show">idle</div>
+<pre id="log"></pre>
+<script>
+const $=i=>document.getElementById(i);let last=0,timer=null,lock=null,n=0;
+['url','key','dev','iv'].forEach(k=>{try{const v=localStorage.getItem('probe_'+k);if(v)$(k).value=v}catch(e){}});
+const log=m=>{$('log').textContent=new Date().toLocaleTimeString()+' '+m+'\n'+$('log').textContent.slice(0,1500)};
+async function rpc(fn,args){const t=performance.now();const r=await fetch($('url').value.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:$('key').value,Authorization:'Bearer '+$('key').value,'Content-Type':'application/json'},body:JSON.stringify(args||{})});
+ if(!r.ok)throw new Error(fn+' '+r.status);const j=r.status===204?null:await r.json();return{j,ms:Math.round(performance.now()-t)}}
+async function tick(){try{const{j,ms}=await rpc('probe_poll');n++;
+ if(j&&j.id&&j.id>last){if(last===0){last=j.id;log('baseline event '+j.id);return}
+  last=j.id;$('show').textContent='PING '+j.id;$('show').className='big flash';setTimeout(()=>$('show').className='big',800);if(navigator.vibrate)navigator.vibrate(200);
+  await rpc('probe_seen',{p_id:j.id,p_device:$('dev').value||'phone',p_poll_ms:ms,p_interval_ms:+$('iv').value,p_visible:document.visibilityState,p_wake:!!lock});log('saw '+j.id+' ('+j.label+'), poll took '+ms+' ms, '+document.visibilityState)}
+ else $('show').textContent='listening ('+n+' polls, '+ms+' ms)'}catch(e){log('error '+e.message)}}
+$('go').onclick=async()=>{try{['url','key','dev','iv'].forEach(k=>localStorage.setItem('probe_'+k,$(k).value))}catch(e){}
+ clearInterval(timer);last=0;n=0;
+ if($('wk').checked&&navigator.wakeLock){try{lock=await navigator.wakeLock.request('screen');log('wake lock on')}catch(e){log('wake lock refused: '+e.message);lock=null}}else{lock=null;if($('wk').checked)log('wake lock not supported here')}
+ await tick();timer=setInterval(tick,+$('iv').value);$('go').textContent='Restart'};
+document.addEventListener('visibilitychange',async()=>{log('page '+document.visibilityState);if(document.visibilityState==='visible'){if($('wk').checked&&navigator.wakeLock&&timer){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}tick()}});
+</script></body></html>
