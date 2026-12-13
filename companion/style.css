@@ -42,4 +42,5 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid rgba(255
 .gauges{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin-bottom:12px}
 @supports not (backdrop-filter:blur(1px)){.card{background:#1b1f23}.top{background:#14181c}}
 @media (max-width:560px){main{padding:14px 10px}h1{font-size:21px}}
-.stepper{white-space:nowrap}.stepper button{min-width:44px;min-height:44px;font-size:18px}.stepper .lv{display:inline-block;min-width:28px;text-align:center}
+.stepper{white-space:nowrap}.stepper button{min-width:34px;min-height:34px;font-size:18px}.stepper .lv{display:inline-block;min-width:28px;text-align:center}
+.lf{margin:10px 0}.lf .k{font-weight:600;margin-bottom:4px}.lf select{max-width:100%;min-width:200px}h3{margin:16px 0 4px}
