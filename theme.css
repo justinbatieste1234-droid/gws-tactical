@@ -114,3 +114,6 @@ button.state.wide{min-height:52px}
 
 /* Phone bottom sheet: keep Send in reach while the rest of the card scrolls. */
 @media (max-width: 640px) { #send, .state.wide { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -8px 12px #0b0c10; } }
+
+.buildstamp{font-size:12px;opacity:.6;padding:6px 10px}
+.buildstamp.stale{color:#ffb020;opacity:1;font-weight:600}

@@ -112,3 +112,9 @@ body{padding-bottom:44px}
 /* Night Market groups */
 .mgroup{margin:8px 0}.mhead{width:100%;display:flex;align-items:center;gap:10px;justify-content:space-between;text-align:left;min-height:46px}
 .mhead>span:first-child{flex:1}.mhead.on{border-color:#19e3c6}
+
+.foot.stale{color:#ffb020;font-weight:600}
+
+/* notes tab */
+.nent{cursor:default}.nent[data-open]{cursor:pointer}.nclip{max-height:3.2em;overflow:hidden;white-space:pre-wrap}
+.pill.on{border-color:var(--cy);color:var(--ink)}button.pill{background:none;min-height:36px}

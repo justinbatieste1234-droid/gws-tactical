@@ -4,6 +4,9 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 var __commonJS = (cb, mod) => function __require() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
 };
@@ -24,10 +27,17 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// <define:__GWS_BUILD__>
+var init_define_GWS_BUILD = __esm({
+  "<define:__GWS_BUILD__>"() {
+  }
+});
+
 // node_modules/events/events.js
 var require_events = __commonJS({
   "node_modules/events/events.js"(exports, module) {
     "use strict";
+    init_define_GWS_BUILD();
     var R = typeof Reflect === "object" ? Reflect : null;
     var ReflectApply = R && typeof R.apply === "function" ? R.apply : function ReflectApply2(target, receiver, args) {
       return Function.prototype.apply.call(target, receiver, args);
@@ -393,7 +403,14 @@ var require_events = __commonJS({
   }
 });
 
+// owlbear-extension/src/banner.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/index.js
+init_define_GWS_BUILD();
+
 // node_modules/@owlbear-rodeo/sdk/lib/api/PlayerApi.js
+init_define_GWS_BUILD();
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -534,6 +551,7 @@ var PlayerApi = class {
 var PlayerApi_default = PlayerApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/ViewportApi.js
+init_define_GWS_BUILD();
 var __awaiter2 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -632,7 +650,11 @@ var ViewportApi = class {
 };
 var ViewportApi_default = ViewportApi;
 
+// node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
+init_define_GWS_BUILD();
+
 // node_modules/@owlbear-rodeo/sdk/lib/messages/Message.js
+init_define_GWS_BUILD();
 function isMessage(message) {
   return typeof message.id === "string";
 }
@@ -640,7 +662,11 @@ function isMessage(message) {
 // node_modules/@owlbear-rodeo/sdk/lib/messages/MessageBus.js
 var import_events = __toESM(require_events());
 
+// node_modules/uuid/dist/esm-browser/index.js
+init_define_GWS_BUILD();
+
 // node_modules/uuid/dist/esm-browser/rng.js
+init_define_GWS_BUILD();
 var getRandomValues;
 var rnds8 = new Uint8Array(16);
 function rng() {
@@ -654,6 +680,7 @@ function rng() {
 }
 
 // node_modules/uuid/dist/esm-browser/stringify.js
+init_define_GWS_BUILD();
 var byteToHex = [];
 for (let i = 0; i < 256; ++i) {
   byteToHex.push((i + 256).toString(16).slice(1));
@@ -662,7 +689,11 @@ function unsafeStringify(arr, offset = 0) {
   return byteToHex[arr[offset + 0]] + byteToHex[arr[offset + 1]] + byteToHex[arr[offset + 2]] + byteToHex[arr[offset + 3]] + "-" + byteToHex[arr[offset + 4]] + byteToHex[arr[offset + 5]] + "-" + byteToHex[arr[offset + 6]] + byteToHex[arr[offset + 7]] + "-" + byteToHex[arr[offset + 8]] + byteToHex[arr[offset + 9]] + "-" + byteToHex[arr[offset + 10]] + byteToHex[arr[offset + 11]] + byteToHex[arr[offset + 12]] + byteToHex[arr[offset + 13]] + byteToHex[arr[offset + 14]] + byteToHex[arr[offset + 15]];
 }
 
+// node_modules/uuid/dist/esm-browser/v4.js
+init_define_GWS_BUILD();
+
 // node_modules/uuid/dist/esm-browser/native.js
+init_define_GWS_BUILD();
 var randomUUID = typeof crypto !== "undefined" && crypto.randomUUID && crypto.randomUUID.bind(crypto);
 var native_default = {
   randomUUID
@@ -755,6 +786,7 @@ var MessageBus = class extends import_events.EventEmitter {
 var MessageBus_default = MessageBus;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/NotificationApi.js
+init_define_GWS_BUILD();
 var __awaiter3 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -800,7 +832,11 @@ var NotificationApi = class {
 };
 var NotificationApi_default = NotificationApi;
 
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneApi.js
+init_define_GWS_BUILD();
+
 // node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneFogApi.js
+init_define_GWS_BUILD();
 var __awaiter4 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -882,6 +918,7 @@ var SceneFogApi = class {
 var SceneFogApi_default = SceneFogApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneGridApi.js
+init_define_GWS_BUILD();
 var __awaiter5 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -1034,6 +1071,7 @@ var SceneGridApi = class {
 var SceneGridApi_default = SceneGridApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneHistoryApi.js
+init_define_GWS_BUILD();
 var __awaiter6 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -1090,7 +1128,11 @@ var SceneHistoryApi = class {
 };
 var SceneHistoryApi_default = SceneHistoryApi;
 
+// node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneItemsApi.js
+init_define_GWS_BUILD();
+
 // node_modules/immer/dist/immer.mjs
+init_define_GWS_BUILD();
 var NOTHING = Symbol.for("immer-nothing");
 var DRAFTABLE = Symbol.for("immer-draftable");
 var DRAFT_STATE = Symbol.for("immer-state");
@@ -2180,6 +2222,7 @@ var SceneItemsApi = class {
 var SceneItemsApi_default = SceneItemsApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/scene/SceneLocalApi.js
+init_define_GWS_BUILD();
 var __awaiter8 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2380,7 +2423,11 @@ var SceneApi = class {
 };
 var SceneApi_default = SceneApi;
 
+// node_modules/@owlbear-rodeo/sdk/lib/api/ContextMenuApi.js
+init_define_GWS_BUILD();
+
 // node_modules/@owlbear-rodeo/sdk/lib/common/normalize.js
+init_define_GWS_BUILD();
 function normalizeUrl(url) {
   return url.startsWith("http") ? url : `${window.location.origin}${url}`;
 }
@@ -2453,6 +2500,7 @@ var ContextMenuApi = class {
 var ContextMenuApi_default = ContextMenuApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/ToolApi.js
+init_define_GWS_BUILD();
 var __awaiter11 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2789,6 +2837,7 @@ var ToolApi = class {
 var ToolApi_default = ToolApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/PopoverApi.js
+init_define_GWS_BUILD();
 var __awaiter12 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2856,6 +2905,7 @@ var PopoverApi = class {
 var PopoverApi_default = PopoverApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/ModalApi.js
+init_define_GWS_BUILD();
 var __awaiter13 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -2901,6 +2951,7 @@ var ModalApi = class {
 var ModalApi_default = ModalApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/ActionApi.js
+init_define_GWS_BUILD();
 var __awaiter14 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3034,6 +3085,7 @@ var ActionApi = class {
 var ActionApi_default = ActionApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/InteractionApi.js
+init_define_GWS_BUILD();
 var __awaiter15 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3089,6 +3141,7 @@ var InteractionApi = class {
 var InteractionApi_default = InteractionApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/PartyApi.js
+init_define_GWS_BUILD();
 var __awaiter16 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3141,6 +3194,7 @@ var PartyApi = class {
 var PartyApi_default = PartyApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/RoomApi.js
+init_define_GWS_BUILD();
 var __awaiter17 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3218,6 +3272,7 @@ var RoomApi = class {
 var RoomApi_default = RoomApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/ThemeApi.js
+init_define_GWS_BUILD();
 var __awaiter18 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3270,6 +3325,7 @@ var ThemeApi = class {
 var ThemeApi_default = ThemeApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/AssetsApi.js
+init_define_GWS_BUILD();
 var __awaiter19 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3333,6 +3389,7 @@ var AssetsApi = class {
 var AssetsApi_default = AssetsApi;
 
 // node_modules/@owlbear-rodeo/sdk/lib/api/BroadcastApi.js
+init_define_GWS_BUILD();
 var __awaiter20 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -3384,7 +3441,47 @@ var BroadcastApi = class {
 };
 var BroadcastApi_default = BroadcastApi;
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/CurveBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/GenericItemBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/ImageBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/LabelBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/LineBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/PointerBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/RulerBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/ShapeBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/TextBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/PathBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/ImageUploadBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/SceneUploadBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/common/getDetails.js
+init_define_GWS_BUILD();
+
 // node_modules/js-base64/base64.mjs
+init_define_GWS_BUILD();
 var _TD = typeof TextDecoder === "function" ? new TextDecoder("utf-8", { ignoreBOM: true }) : void 0;
 var _TE = typeof TextEncoder === "function" ? new TextEncoder() : void 0;
 var b64ch = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
@@ -3477,7 +3574,53 @@ function getDetails() {
   return { origin, roomId };
 }
 
+// node_modules/@owlbear-rodeo/sdk/lib/builders/BillboardBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/EffectBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/LightBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/builders/WallBuilder.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/index.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Billboard.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Curve.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Effect.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Image.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/ImageContent.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/ImageGrid.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Item.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Label.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Light.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Line.js
+init_define_GWS_BUILD();
+
 // node_modules/@owlbear-rodeo/sdk/lib/types/items/Path.js
+init_define_GWS_BUILD();
 var Command;
 (function(Command2) {
   Command2[Command2["MOVE"] = 0] = "MOVE";
@@ -3487,6 +3630,90 @@ var Command;
   Command2[Command2["CUBIC"] = 4] = "CUBIC";
   Command2[Command2["CLOSE"] = 5] = "CLOSE";
 })(Command || (Command = {}));
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Pointer.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Ruler.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Shape.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Text.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/TextContent.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/items/Wall.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/BoundingBox.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/ContextMenu.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Fog.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Grid.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/ItemFilter.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/KeyFilter.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Metadata.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Permission.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Popover.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Tool.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Vector2.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/ViewportTransform.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Interaction.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/ObjectOrArray.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Player.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Theme.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Matrix.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/types/Assets.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/math/index.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/math/Math2.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/common/number.js
+init_define_GWS_BUILD();
+
+// node_modules/@owlbear-rodeo/sdk/lib/math/MathM.js
+init_define_GWS_BUILD();
 
 // node_modules/@owlbear-rodeo/sdk/lib/index.js
 var details = getDetails();
@@ -3538,6 +3765,7 @@ var OBR = {
 var lib_default = OBR;
 
 // owlbear-extension/src/turnPlan.js
+init_define_GWS_BUILD();
 var TURN_GM_KEY = "codelock.turn.gm";
 var TURN_PUBLIC_KEY = "codelock.turn.public";
 var names = (list) => list.length > 6 ? `${list.slice(0, 6).join(", ")} +${list.length - 6} more` : list.join(", ");

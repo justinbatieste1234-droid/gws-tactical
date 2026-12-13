@@ -1,0 +1,30 @@
+{
+  "commit": "9dbef11afa16067f48c78dd2b791862cedd304b6",
+  "short": "9dbef11",
+  "builtAt": "2026-12-13T19:18:55.125Z",
+  "dirty": false,
+  "inputs": [
+    "companion/app.js",
+    "companion/cloud.js",
+    "companion/cloudview.js",
+    "companion/combatLogic.js",
+    "companion/combatview.js",
+    "companion/data/creation.js",
+    "companion/gauge.js",
+    "companion/gearLogic.js",
+    "companion/lifepathLogic.js",
+    "companion/market.js",
+    "companion/marketLogic.js",
+    "companion/notesLogic.js",
+    "companion/notesview.js",
+    "companion/public/entry.js",
+    "companion/public/flag.js",
+    "companion/rules.js",
+    "companion/rulesview.js",
+    "companion/skillLogic.js",
+    "companion/wareLogic.js",
+    "src/campaign/roleState.js",
+    "src/campaign/sheetSchema.js",
+    "src/utils/buildStamp.js"
+  ]
+}
