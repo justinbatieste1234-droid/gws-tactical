@@ -31,7 +31,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_GWS_BUILD_default;
 var init_define_GWS_BUILD = __esm({
   "<define:__GWS_BUILD__>"() {
-    define_GWS_BUILD_default = { commit: "74deb3c05af21b420f6fb2853f9ebcb7ae1756b2", short: "74deb3c", builtAt: "2026-12-13T19:29:34.802Z" };
+    define_GWS_BUILD_default = { commit: "bd3e5a2734a7231f537723065670ecd7975a555b", short: "bd3e5a2", builtAt: "2026-12-14T14:25:04.954Z" };
   }
 });
 
@@ -4447,22 +4447,14 @@ function rollD10Detailed(rng2 = Math.random) {
   const first = d();
   const dice = [first];
   if (first === 10) {
-    let n = d();
+    const n = d();
     dice.push(n);
-    while (n === 10) {
-      n = d();
-      dice.push(n);
-    }
-    return { total: dice.reduce((a, b) => a + b, 0), dice, kind: "explode" };
+    return { total: first + n, dice, kind: "explode" };
   }
   if (first === 1) {
-    let n = d();
+    const n = d();
     dice.push(n);
-    while (n === 1) {
-      n = d();
-      dice.push(n);
-    }
-    return { total: first - dice.slice(1).reduce((a, b) => a + b, 0), dice, kind: "fumble" };
+    return { total: first - n, dice, kind: "fumble" };
   }
   return { total: first, dice, kind: null };
 }
@@ -4470,12 +4462,12 @@ function parseRollInput(text) {
   const t = String(text ?? "").trim();
   if (/^-?\d{1,3}$/.test(t)) return { total: Number(t), dice: null, kind: null };
   const parts = t.split(/[\s,+]+/).filter(Boolean);
-  if (parts.length < 2 || parts.length > 12 || !parts.every((x) => /^\d{1,2}$/.test(x))) return null;
+  if (parts.length !== 2 || !parts.every((x) => /^\d{1,2}$/.test(x))) return null;
   const dice = parts.map(Number);
   if (dice.some((n) => n < 1 || n > 10)) return null;
-  if (dice[0] === 10) return { total: dice.reduce((a, b) => a + b, 0), dice, kind: "explode" };
-  if (dice[0] === 1) return { total: 1 - dice.slice(1).reduce((a, b) => a + b, 0), dice, kind: "fumble" };
-  return { total: dice.reduce((a, b) => a + b, 0), dice, kind: null };
+  if (dice[0] === 10) return { total: 10 + dice[1], dice, kind: "explode" };
+  if (dice[0] === 1) return { total: 1 - dice[1], dice, kind: "fumble" };
+  return { total: dice[0] + dice[1], dice, kind: null };
 }
 function parseDamageInput(text, notation) {
   const t = String(text ?? "").trim();

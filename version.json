@@ -1,7 +1,7 @@
 {
-  "commit": "74deb3c05af21b420f6fb2853f9ebcb7ae1756b2",
-  "short": "74deb3c",
-  "builtAt": "2026-12-13T19:29:34.802Z",
+  "commit": "bd3e5a2734a7231f537723065670ecd7975a555b",
+  "short": "bd3e5a2",
+  "builtAt": "2026-12-14T14:25:04.954Z",
   "dirty": false,
   "inputs": [
     "owlbear-extension/src/allyBars.js",
