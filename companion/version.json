@@ -1,7 +1,7 @@
 {
-  "commit": "bd3e5a2734a7231f537723065670ecd7975a555b",
-  "short": "bd3e5a2",
-  "builtAt": "2026-12-14T14:25:08.610Z",
+  "commit": "fb592d8ee2b212629683194ae243f098eba591f6",
+  "short": "fb592d8",
+  "builtAt": "2026-12-20T23:37:34.474Z",
   "dirty": false,
   "inputs": [
     "companion/app.js",
@@ -15,6 +15,8 @@
     "companion/lifepathLogic.js",
     "companion/market.js",
     "companion/marketLogic.js",
+    "companion/netLogic.js",
+    "companion/netview.js",
     "companion/notesLogic.js",
     "companion/notesview.js",
     "companion/packview.js",

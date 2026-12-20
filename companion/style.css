@@ -123,3 +123,7 @@ body{padding-bottom:44px}
 /* notes tab */
 .nent{cursor:default}.nent[data-open]{cursor:pointer}.nclip{max-height:3.2em;overflow:hidden;white-space:pre-wrap}
 .pill.on{border-color:var(--cy);color:var(--ink)}button.pill{background:none;min-height:36px}
+.cbx .net-floor{padding:8px 10px;border-radius:10px;border:1px solid var(--line);margin-bottom:6px;background:#1a202b;font-size:14px}
+.cbx .net-floor.here{border-color:var(--cy);background:#0e3b44}
+.cbx .net-floor small{color:var(--cy);font-weight:700;text-transform:uppercase;margin-right:4px}
+.cbx .cb-chips button[disabled]{opacity:.45}
